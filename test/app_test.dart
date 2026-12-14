@@ -2,6 +2,7 @@ import 'package:flashlink/services/local_network.dart';
 import 'package:flashlink/services/connection.dart';
 import 'local_network_test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -118,6 +119,39 @@ void main() {
     await tester.tap(find.text('Paste invitation instead'));
     await tester.pumpAndSettle();
     expect(find.text('Connect with invitation'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selected files trigger nearby search once and a receiver tap starts pairing without an extra dialog', (tester) async {
+    final container = await launch(tester);
+    final local = container.read(localPlatformProvider) as FakeLocalPlatform;
+    final transfer = container.read(transferPlatformProvider) as FakeTransferPlatform;
+    const channel = MethodChannel('app.flashlink/native.v1');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => [
+      {'uri': 'content://documents/42', 'name': 'paper.pdf', 'bytes': 1234, 'mimeType': 'application/pdf'},
+    ]);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    container.read(routerProvider).go('/send');
+    local.emit({'revision': 1, 'available': true});
+    await tester.pumpAndSettle();
+    expect(local.calls.where((call) => call == 'discover'), isEmpty);
+    await tester.tap(find.text('Choose files'));
+    await tester.pumpAndSettle();
+    expect(local.calls.where((call) => call == 'discover'), hasLength(1));
+    final pin = 'a' * 64;
+    local.emit({'revision': 2, 'available': true, 'discovering': true, 'peers': [
+      {'name': 'Nearby phone', 'uri': 'flashlink://pair?v=1&pin=$pin&name=Nearby%20phone'},
+    ]});
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Nearby phone'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Nearby phone'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect to receiver?'), findsNothing);
+    expect(local.calls.last, 'connect');
+    expect(transfer.calls, contains('approvePairing'));
+    expect(container.read(transferProvider).secure, isFalse);
+    expect(local.calls.where((call) => call == 'discover'), hasLength(1));
     expect(tester.takeException(), isNull);
   });
 

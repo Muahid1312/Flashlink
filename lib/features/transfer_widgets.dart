@@ -22,7 +22,7 @@ class TransferControls extends ConsumerWidget {
       if (!receiving && !transfer.incoming) { return const SizedBox.shrink(); }
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (receiving && !transfer.incoming) Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(transfer.destinationChosen ? 'Save folder selected' : 'First, choose where received files will be saved.'),
+          Text(transfer.destinationChosen ? 'Save folder selected' : 'Choose a save folder now or when the sender offers files.'),
           TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('chooseDestination') : null,
             child: Text(transfer.choosingDestination ? 'Choosing folder…' : 'Choose destination folder')),
         ])),

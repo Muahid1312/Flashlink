@@ -25,7 +25,7 @@ flutter build apk --debug
 flutter run
 ```
 
-Flutter artifacts require HTTPS access to `storage.googleapis.com`; the cloud environment has a pending domain allowance that must be applied before these commands can bootstrap. Do not disable TLS or checksum verification. Do not fabricate a lockfile: commit `pubspec.lock` after successful dependency resolution. Local SDK paths in `android/local.properties` are ignored. Release signing is not configured.
+Flutter artifacts require HTTPS access to `storage.googleapis.com`; the cloud environment has a pending domain allowance that must be applied before these commands can bootstrap. Do not disable TLS or checksum verification. Commit `pubspec.lock` after successful dependency resolution; it is currently missing from the repository. Local SDK paths in `android/local.properties` are ignored. Release signing is not configured.
 
 For standalone JVM integration tests, install a Kotlin compiler/runtime and JDK:
 
@@ -44,9 +44,9 @@ Wi-Fi Direct failures now show the operation, Android reason (`ERROR=0`, `P2P_UN
 For the normal local flow, install the **same updated APK on both phones**:
 
 1. On phone A open Android hotspot settings and enable its hotspot. On phone B connect Wi-Fi to A's hotspot. Accept Android's **stay connected / use without internet** prompt if shown. A common non-guest Wi-Fi network also works; no internet is required.
-2. On the receiving phone open FlashLink → **RECEIVE**, choose a writable destination folder with Android's picker, then tap **Start receiving**. A QR appears only after the TCP listener is actually bound. It expires after two minutes; tap Start receiving again after expiry.
-3. On the sending phone open FlashLink → **SEND**, **Choose files**, then **Scan receiver QR**. Camera permission is requested only when opening the scanner. QR recognition uses the bundled model and works offline on first use. Alternatively tap **Find receiver**, or expand **Paste invitation instead** and paste the copied receiver invitation.
-4. Confirm **Connect** on the sender. Compare the **six-digit code on both phone screens**. On the receiver choose **Codes match · accept** only when the codes match. Otherwise reject and create a new invitation. Full certificate fingerprints are available in the pairing details. Receiver approval must arrive within 40 seconds.
+2. On the receiving phone open FlashLink → **RECEIVE**, then tap **Start receiving**. Choose a writable destination folder now or when a file offer arrives. A QR appears only after the TCP listener is actually bound. It expires after two minutes; tap Start receiving again after expiry.
+3. On the sending phone open FlashLink → **SEND**, then **Choose files**. When a local network is available, nearby discovery starts once automatically. Tap the intended receiver in the list, or use **Find receiver** to retry. If discovery is blocked, use **Scan receiver QR** or **Paste invitation instead**. Camera permission is requested only when opening the scanner; the bundled QR model works offline.
+4. Selecting a discovered phone initiates pairing directly; QR and pasted links still show a **Connect** confirmation. Compare the **six-digit code on both phone screens**. On the receiver choose **Codes match · accept** only when the codes match. Otherwise reject and create a new invitation. Full certificate fingerprints are available in the pairing details. Receiver approval must arrive within 40 seconds.
 5. Wait for **Connected · encrypted**, then tap **Send selected files** on the sender. On the receiver review the real names/count/sizes and destination, then tap **Accept files**. Completion means the files were hashed, saved to the selected SAF folder and acknowledged. History opens the saved file. Test a small file first, then a larger file.
 6. After interruption/pause, create a fresh invitation and reconnect the **same phones/identities**, then resume the existing row from History on the original sender. Explicit Disconnect/Cancel retains the existing cancellation semantics; use Pause for resumable stopping.
 

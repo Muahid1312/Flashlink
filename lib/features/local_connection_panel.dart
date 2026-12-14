@@ -10,9 +10,10 @@ import 'connection_widgets.dart';
 import 'qr_scanner_screen.dart';
 
 class LocalConnectionPanel extends ConsumerStatefulWidget {
-  const LocalConnectionPanel({super.key, this.receiving = false, this.advanced = false});
+  const LocalConnectionPanel({super.key, this.receiving = false, this.advanced = false, this.autoDiscover = false});
   final bool receiving;
   final bool advanced;
+  final bool autoDiscover;
   @override
   ConsumerState<LocalConnectionPanel> createState() => _LocalConnectionPanelState();
 }
@@ -20,6 +21,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
   final _link = TextEditingController();
   String? _address;
   bool _pending = false;
+  bool _autoDiscoveryRequested = false;
   String? _error;
   @override
   void dispose() { _link.dispose(); super.dispose(); }
@@ -27,11 +29,14 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
     final link = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const QrScannerScreen()));
     if (link != null && mounted) { await _connect(link); }
   }
-  Future<void> _connect(String text) async {
+  Future<void> _connect(String text, {bool confirm = true}) async {
+    if (_pending || ref.read(transferProvider).active || ref.read(transferProvider).ready) { return; }
     LocalInvitation invitation;
     try { invitation = LocalInvitation.parse(text); }
     on FormatException catch (e) { setState(() => _error = e.message); return; }
-    final accepted = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+    setState(() { _pending = true; _error = null; });
+    try {
+    final accepted = !confirm ? true : await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Connect to receiver?'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(invitation.name),
@@ -43,8 +48,8 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Connect'))],
     ));
     if (accepted != true || !mounted) { return; }
-    setState(() { _pending = true; _error = null; });
-    try {
+      final transfer = ref.read(transferProvider);
+      if (transfer.active || transfer.ready) { return; }
       await ref.read(localProvider.notifier).connectInvitation(invitation,
         name: ref.read(settingsProvider).deviceName, bufferSize: ref.read(settingsProvider).transferBufferBytes);
       ref.invalidate(pairingProvider);
@@ -62,6 +67,19 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
     final receiving = widget.receiving || widget.advanced;
     final sending = !widget.receiving || widget.advanced;
     final addresses = local.addresses.map((e) => e['address'] as String).toList();
+    if (widget.autoDiscover && !widget.advanced && !widget.receiving && local.available && !blocked && !_autoDiscoveryRequested) {
+      _autoDiscoveryRequested = true;
+      if (!local.discovering && local.peers.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !widget.autoDiscover || ModalRoute.of(context)?.isCurrent != true) { return; }
+          final current = ref.read(localProvider);
+          final session = ref.read(transferProvider);
+          if (current.available && !current.discovering && current.peers.isEmpty && !session.active && !session.ready && !_pending) {
+            ref.read(localProvider.notifier).command('discover');
+          }
+        });
+      }
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (transfer.phase == TransferPhase.connectionApproval) ...[const IncomingConnectionPanel(), const SizedBox(height: 16)],
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -97,10 +115,25 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
         ],
         if (sending && !transfer.secure && !transfer.active) ...[
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: blocked || !local.available ? null : _scan,
+          FilledButton.icon(onPressed: blocked || !local.available ? null : () {
+            _autoDiscoveryRequested = true;
+            controller.command(local.discovering ? 'stopDiscovery' : 'discover');
+          }, icon: const Icon(Icons.devices_rounded), label: Text(local.discovering ? 'Stop search' : 'Find receiver')),
+          if (local.peers.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Nearby receivers · tap the intended phone, then compare codes on both screens.'),
+            for (final peer in local.peers) ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.smartphone_rounded),
+              title: Text(peer['name'] as String),
+              subtitle: const Text('Not verified yet'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: blocked ? null : () => _connect(peer['uri'] as String, confirm: false)),
+          ],
+          if (local.discovering && local.peers.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('Searching for receivers…')),
+          OutlinedButton.icon(onPressed: blocked || !local.available ? null : _scan,
             icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('Scan receiver QR')),
-          OutlinedButton(onPressed: blocked || !local.available ? null : () => controller.command(local.discovering ? 'stopDiscovery' : 'discover'),
-            child: Text(local.discovering ? 'Stop search' : 'Find receiver')),
+          const Text('If a receiver does not appear, use its QR. Both phones must be on the same local network.'),
         ],
         if (!transfer.secure && !transfer.active) TextButton(onPressed: () => controller.command('snapshot'), child: const Text('Refresh Wi-Fi status')),
         if (transfer.active || transfer.ready) TextButton(onPressed: () => ref.read(transferProvider.notifier).command('cancel'), child: const Text('Disconnect')),
@@ -109,7 +142,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
         const SizedBox(height: 16),
         Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Ready to connect', style: Theme.of(context).textTheme.titleMedium),
-          const Text('On the sender, tap Scan receiver QR. This invitation expires after two minutes.'),
+          const Text('On the sender, tap Find receiver and select this phone, or scan this QR. This invitation expires after two minutes.'),
           const SizedBox(height: 12),
           LayoutBuilder(builder: (context, constraints) => Center(child: Container(color: Colors.white, padding: const EdgeInsets.all(10),
             child: QrImageView(data: ticket['uri'] as String, size: (constraints.maxWidth - 20).clamp(80.0, 220.0), backgroundColor: Colors.white)))),
@@ -118,10 +151,6 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
         ])),
       ],
       if (sending && !blocked) ...[
-        for (final peer in local.peers) Padding(padding: const EdgeInsets.only(top: 12), child: Panel(child: ListTile(
-          contentPadding: EdgeInsets.zero, title: Text(peer['name'] as String), subtitle: const Text('Receiver found · compare codes after connecting'),
-          trailing: const Icon(Icons.chevron_right_rounded), onTap: () => _connect(peer['uri'] as String)))),
-        if (local.discovering && local.peers.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Searching… If no receiver appears, scan its QR. Some hotspots block discovery.')),
         ExpansionTile(title: const Text('Paste invitation instead'), children: [
           TextField(controller: _link, maxLength: 2048, minLines: 1, maxLines: 4, autocorrect: false, enableSuggestions: false,
             decoration: const InputDecoration(labelText: 'FlashLink invitation link')),
