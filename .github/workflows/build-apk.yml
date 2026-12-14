@@ -2,6 +2,8 @@ name: Build Android APK
 
 on:
   push:
+    branches: [main, 'feature/phase-1-easy-connect']
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -69,6 +71,14 @@ jobs:
       - name: Install Flutter dependencies
         id: dependencies
         run: flutter pub get 2>&1 | tee "$RUNNER_TEMP/flashlink-dependencies.log"
+
+      - name: Upload resolved dependency lockfile
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: FlashLink-Pubspec-Lock
+          path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Format Dart source
         id: format
