@@ -45,6 +45,8 @@ class LocalNetworkGateway(private val activity: Activity, messenger: BinaryMesse
     private val runtimeListener: (Map<String,Any?>)->Unit = {
         if(!disposed) {
             val listening = runtime.connectionMethod == "localWifi" && it["listenerReady"] == true && it["status"] == "connecting"
+            // Expose failure reasons even when the Flutter transfer-event channel is not subscribed.
+            if(runtime.connectionMethod == "localWifi" && it["status"] == "connectionLost") message = it["message"] as? String
             if(listening && hosting != null && registration == null && foreground) advertise(hosting!!)
             if(!listening && registration != null) unadvertise()
             if(it["status"] == "connectionApproval" || it["ready"] == true || it["status"] !in TransferRuntime.ACTIVE) hosting = null
@@ -54,7 +56,7 @@ class LocalNetworkGateway(private val activity: Activity, messenger: BinaryMesse
     init {
         methods.setMethodCallHandler { call,result ->
             try {
-                check(!disposed && foreground) { "Return to FlashLink to manage local connections" }
+                check(!disposed && (foreground || call.method == "snapshot")) { "Return to FlashLink to manage local connections" }
                 when(call.method) {
                     "snapshot" -> result.success(snapshot())
                     "discover" -> { discover(); result.success(null) }
@@ -93,8 +95,11 @@ class LocalNetworkGateway(private val activity: Activity, messenger: BinaryMesse
     }
     private fun async(result: MethodChannel.Result, action: ()->Any?) {
         runtime.metadata.execute {
-            try { val value = action(); main.post { if(!disposed) { message = null; emit(); result.success(value) } } }
-            catch(e:Exception) { main.post { if(!disposed) { message = e.message; if(!runtime.connectionBusy) { hosting = null; unadvertise() }; emit(); result.error("LOCAL_NETWORK",e.message,null) } } }
+            try { val value = action(); main.post { if(!disposed) {
+                if(runtime.latest["status"] != "connectionLost") message = null
+                emit(); result.success(value)
+            } else result.error("CLOSED","Connection screen closed; reopen FlashLink.",null) } }
+            catch(e:Exception) { main.post { if(!disposed) { message = e.message; if(!runtime.connectionBusy) { hosting = null; unadvertise() }; emit() }; result.error("LOCAL_NETWORK",e.message ?: "Connection request failed.",null) } }
         }
     }
     private fun snapshot(): Map<String,Any?> {

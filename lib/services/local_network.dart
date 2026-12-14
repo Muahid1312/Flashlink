@@ -62,7 +62,8 @@ class LocalController extends Notifier<LocalSnapshot> {
   }
   void _error(String text) { if (!_closed) { state = LocalSnapshot({...state.data, 'message': text}); } }
   Future<void> connectInvitation(LocalInvitation invitation, {required String name, required int bufferSize}) async {
-    if (_pending || _closed) { return; }
+    if (_closed) { throw StateError('Connection screen closed. Reopen FlashLink.'); }
+    if (_pending) { throw PlatformException(code: 'LOCAL_BUSY', message: 'Another connection request is in progress. Retry shortly.'); }
     _pending = true;
     try {
       await ref.read(transferPlatformProvider).invoke('approvePairing', {'fingerprint': invitation.fingerprint});
@@ -70,13 +71,22 @@ class LocalController extends Notifier<LocalSnapshot> {
     } finally { _pending = false; }
   }
   Future<void> command(String method, [Map<String, Object?>? arguments]) async {
-    if (_pending || _closed) { return; }
-    _pending = true;
+    if (_closed) { return; }
+    // A read-only snapshot must never consume the mutation guard or discard a user tap.
+    final mutating = method != 'snapshot';
+    if (mutating && _pending) {
+      _error('Another connection request is in progress. Retry shortly.');
+      return;
+    }
+    if (mutating) { _pending = true; }
     try {
       final result = await ref.read(localPlatformProvider).invoke(method, arguments);
-      if (method == 'snapshot' && result is Map) { _accept(LocalSnapshot(Map<Object?, Object?>.from(result))); }
+      if (method == 'snapshot' && result is Map) {
+        // An older snapshot must not overwrite an in-flight connection or its error.
+        if (!_pending) { _accept(LocalSnapshot(Map<Object?, Object?>.from(result))); }
+      }
     } on PlatformException catch (e) { _error(e.message ?? 'Local connection failed. Check Wi-Fi and retry.'); }
     catch (_) { _error('Local networking is unavailable. Retry on Android.'); }
-    finally { _pending = false; }
+    finally { if (mutating) { _pending = false; } }
   }
 }

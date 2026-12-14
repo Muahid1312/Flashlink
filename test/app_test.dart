@@ -122,6 +122,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('receiver action is not silently disabled when local network is missing', (tester) async {
+    final container = await launch(tester);
+    final local = container.read(localPlatformProvider) as FakeLocalPlatform;
+    local.fail = true;
+    container.read(routerProvider).go('/receive');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Start receiving'));
+    await tester.tap(find.text('Start receiving'));
+    await tester.pumpAndSettle();
+    expect(local.calls, contains('startHost'));
+    expect(find.textContaining('isolate clients'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('selected files trigger nearby search once and a receiver tap starts pairing without an extra dialog', (tester) async {
     final container = await launch(tester);
     final local = container.read(localPlatformProvider) as FakeLocalPlatform;

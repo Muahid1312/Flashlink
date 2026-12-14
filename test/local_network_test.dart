@@ -13,6 +13,7 @@ class FakeLocalPlatform implements LocalPlatform {
   final updates = StreamController<LocalSnapshot>.broadcast(sync: true);
   LocalSnapshot current = const LocalSnapshot({'revision': 0, 'available': false});
   bool fail = false;
+  Completer<Object?>? snapshotGate;
   final calls = <String>[];
   Map<String, Object?>? lastArguments;
   @override
@@ -22,6 +23,7 @@ class FakeLocalPlatform implements LocalPlatform {
   Future<Object?> invoke(String method, [Map<String, Object?>? arguments]) async {
     calls.add(method);
     lastArguments = arguments;
+    if (method == 'snapshot' && snapshotGate != null) { return snapshotGate!.future; }
     if (fail) { throw PlatformException(code: 'LOCAL_NETWORK', message: 'Guest Wi-Fi may isolate clients. Use the same hotspot.'); }
     return method == 'snapshot' ? current.data : null;
   }
@@ -73,6 +75,19 @@ void main() {
     expect(transfer.calls, ['snapshot']);
     await container.read(transferProvider.notifier).command('confirmConnection', {'id': 'request-1', 'accept': false});
     expect(transfer.calls.last, 'confirmConnection');
+  });
+  test('a pending snapshot never discards a receiver start or a connection tap', () async {
+    final gate = Completer<Object?>();
+    local.snapshotGate = gate;
+    final controller = container.read(localProvider.notifier);
+    final refresh = controller.command('snapshot');
+    await controller.command('startHost', {'name': 'Receiver'});
+    expect(local.calls.last, 'startHost');
+    final invitation = LocalInvitation.parse('flashlink://pair?v=1&pin=${'a' * 64}&name=Receiver');
+    await controller.connectInvitation(invitation, name: 'Sender', bufferSize: 262144);
+    expect(local.calls.last, 'connect');
+    gate.complete(local.current.data);
+    await refresh;
   });
   test('local errors keep actionable native details', () async {
     local.fail = true;

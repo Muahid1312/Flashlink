@@ -23,6 +23,16 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
   bool _pending = false;
   bool _autoDiscoveryRequested = false;
   String? _error;
+  String? _operation;
+  Future<void> _run(String method, String label, [Map<String, Object?>? args]) async {
+    if (_pending) { return; }
+    setState(() { _pending = true; _operation = label; _error = null; });
+    try {
+      await ref.read(localProvider.notifier).command(method, args);
+    } finally {
+      if (mounted) { setState(() { _pending = false; _operation = null; }); }
+    }
+  }
   @override
   void dispose() { _link.dispose(); super.dispose(); }
   Future<void> _scan() async {
@@ -34,7 +44,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
     LocalInvitation invitation;
     try { invitation = LocalInvitation.parse(text); }
     on FormatException catch (e) { setState(() => _error = e.message); return; }
-    setState(() { _pending = true; _error = null; });
+    setState(() { _pending = true; _operation = 'Connecting to receiver…'; _error = null; });
     try {
     final accepted = !confirm ? true : await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Connect to receiver?'),
@@ -55,7 +65,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
       ref.invalidate(pairingProvider);
     } on PlatformException catch (e) { if (mounted) { setState(() => _error = e.message ?? 'Pairing failed. Scan a fresh receiver QR.'); } }
     catch (_) { if (mounted) { setState(() => _error = 'Pairing unavailable. Retry on Android.'); } }
-    finally { if (mounted) { setState(() => _pending = false); } }
+    finally { if (mounted) { setState(() { _pending = false; _operation = null; }); } }
   }
   @override
   Widget build(BuildContext context) {
@@ -75,7 +85,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
           final current = ref.read(localProvider);
           final session = ref.read(transferProvider);
           if (current.available && !current.discovering && current.peers.isEmpty && !session.active && !session.ready && !_pending) {
-            ref.read(localProvider.notifier).command('discover');
+            _run('discover', 'Starting nearby search…');
           }
         });
       }
@@ -93,7 +103,12 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
             TextButton(onPressed: () => controller.command('openHotspotSettings'), child: const Text('Hotspot settings')),
           ]),
         ],
-        if (local.message != null) Text(local.message!),
+        if (_operation != null) ...[
+          const LinearProgressIndicator(),
+          const SizedBox(height: 8),
+          Semantics(liveRegion: true, child: Text(_operation!)),
+        ],
+        if (local.message != null) Semantics(liveRegion: true, child: Text(local.message!)),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (transfer.data['connectionMethod'] == 'localWifi' && transfer.data['message'] != null) Text(transfer.data['message'].toString()),
         if (transfer.data['pairingCode'] != null && !transfer.secure && transfer.active && transfer.phase != TransferPhase.connectionApproval) ...[
@@ -101,7 +116,11 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
           Text(transfer.data['pairingCode'].toString(), textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineLarge),
           const Text('Compare this code on both phones. Accept on the receiver only if they match.', textAlign: TextAlign.center),
         ],
-        if (!local.available && !transfer.secure) Text(local.data['networkHint'] as String? ?? 'No local address found. Join Wi-Fi or enable a hotspot, then refresh.'),
+        if (!local.available && !transfer.secure) ...[
+          Text(local.data['networkHint'] as String? ?? 'No local address found. Join Wi-Fi or enable a hotspot, then refresh.'),
+          if (!blocked) FilledButton.tonalIcon(onPressed: () => _run(widget.receiving ? 'openHotspotSettings' : 'openWifiSettings', 'Opening Android network settings…'),
+            icon: const Icon(Icons.wifi_rounded), label: Text(widget.receiving ? 'Set up hotspot' : 'Join receiver hotspot')),
+        ],
         if (widget.advanced && addresses.isNotEmpty) DropdownButtonFormField<String>(
           initialValue: addresses.contains(_address) ? _address : null, key: ValueKey(addresses.join(',')), isExpanded: true,
           decoration: const InputDecoration(labelText: 'Listening address (automatic by default)'),
@@ -109,15 +128,15 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
           onChanged: blocked ? null : (value) => setState(() => _address = value)),
         if (receiving && !transfer.secure) ...[
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: blocked || !local.available ? null : () => controller.command('startHost', {
+          FilledButton.icon(onPressed: blocked ? null : () => _run('startHost', 'Starting receiver…', {
             'name': ref.read(settingsProvider).deviceName, 'address': _address, 'bufferSize': ref.read(settingsProvider).transferBufferBytes}),
             icon: const Icon(Icons.qr_code_rounded), label: const Text('Start receiving')),
         ],
         if (sending && !transfer.secure && !transfer.active) ...[
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: blocked || !local.available ? null : () {
+          FilledButton.icon(onPressed: blocked ? null : () {
             _autoDiscoveryRequested = true;
-            controller.command(local.discovering ? 'stopDiscovery' : 'discover');
+            _run(local.discovering ? 'stopDiscovery' : 'discover', local.discovering ? 'Stopping search…' : 'Starting nearby search…');
           }, icon: const Icon(Icons.devices_rounded), label: Text(local.discovering ? 'Stop search' : 'Find receiver')),
           if (local.peers.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -131,11 +150,11 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
               onTap: blocked ? null : () => _connect(peer['uri'] as String, confirm: false)),
           ],
           if (local.discovering && local.peers.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('Searching for receivers…')),
-          OutlinedButton.icon(onPressed: blocked || !local.available ? null : _scan,
+          OutlinedButton.icon(onPressed: blocked ? null : _scan,
             icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('Scan receiver QR')),
           const Text('If a receiver does not appear, use its QR. Both phones must be on the same local network.'),
         ],
-        if (!transfer.secure && !transfer.active) TextButton(onPressed: () => controller.command('snapshot'), child: const Text('Refresh Wi-Fi status')),
+        if (!transfer.secure && !transfer.active) TextButton(onPressed: _pending ? null : () => _run('snapshot', 'Checking Wi-Fi…'), child: const Text('Refresh Wi-Fi status')),
         if (transfer.active || transfer.ready) TextButton(onPressed: () => ref.read(transferProvider.notifier).command('cancel'), child: const Text('Disconnect')),
       ])),
       if (ticket != null) ...[
