@@ -40,6 +40,26 @@ object SecureTransport {
         val number = java.nio.ByteBuffer.wrap(digest).int.toLong() and 0xffffffffL
         return (number % 1_000_000).toString().padStart(6,'0')
     }
+    /** Conscrypt uses NONEwithECDSA for prehashed TLS handshake signatures.
+     * Prove the key can sign and the matching certificate can verify on this device.
+     * No private key export, network communication, or disabled validation.
+     */
+    fun verifyIdentitySigning(privateKey: PrivateKey, certificate: X509Certificate) {
+        try {
+            val digest = ByteArray(32).also { SecureRandom().nextBytes(it) }
+            val proof = Signature.getInstance("NONEwithECDSA").run {
+                initSign(privateKey); update(digest); sign()
+            }
+            val verified = Signature.getInstance("NONEwithECDSA").run {
+                initVerify(certificate.publicKey); update(digest); verify(proof)
+            }
+            if(!verified) throw SignatureException("Key does not match its certificate")
+        } catch(e: GeneralSecurityException) {
+            throw GeneralSecurityException("TLS private key signature self-test failed",e)
+        } catch(e: ProviderException) {
+            throw GeneralSecurityException("TLS private key signature self-test failed",e)
+        }
+    }
     fun peerFingerprint(socket: SSLSocket): String = fingerprint(socket.session.peerCertificates.single() as X509Certificate)
     private fun protocols(supported: Array<String>) = supported.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray().also {
         require(it.isNotEmpty()) { "TLS 1.2 or newer is unavailable" }

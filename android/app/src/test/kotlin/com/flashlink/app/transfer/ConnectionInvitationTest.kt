@@ -50,7 +50,9 @@ class ConnectionInvitationTest {
         val output = process.inputStream.bufferedReader().readText(); check(process.waitFor() == 0) { output }
         val store = KeyStore.getInstance("PKCS12"); file.inputStream().use { store.load(it,password.toCharArray()) }
         val certificate = store.getCertificate("node") as X509Certificate
-        val manager = EcIdentityKeyManager("node",certificate,store.getKey("node",password.toCharArray()) as java.security.PrivateKey)
+        val privateKey = store.getKey("node",password.toCharArray()) as java.security.PrivateKey
+        SecureTransport.verifyIdentitySigning(privateKey,certificate)
+        val manager = EcIdentityKeyManager("node",certificate,privateKey)
         assertEquals("node",manager.chooseServerAlias("EC",null,null))
         assertEquals("node",manager.chooseEngineServerAlias("EC_EC",null,null))
         assertEquals("node",manager.chooseClientAlias(arrayOf("RSA","EC"),null,null))
@@ -199,6 +201,19 @@ class ConnectionInvitationTest {
         assertNotEquals(code,SecureTransport.pairingCode(id,a,b,client,host))
         assertNotEquals(code,SecureTransport.pairingCode(id,a,"c".repeat(64),host,client))
         assertTrue(runCatching { SecureTransport.pairingCode(id,a,b,ByteArray(1),client) }.isFailure)
+    }
+    @Test fun rawSigningProbeRejectsWrongCertificateKey() {
+        val root = Files.createTempDirectory("flashlink-sign-probe").toFile()
+        try {
+            val first = keys(root,"first")
+            val second = keys(root,"second")
+            val manager = first.first.single() as EcIdentityKeyManager
+            val key = manager.getPrivateKey("node")!!
+            SecureTransport.verifyIdentitySigning(key,first.second)
+            val failure = runCatching { SecureTransport.verifyIdentitySigning(key,second.second) }.exceptionOrNull()
+            assertNotNull(failure)
+            assertEquals("TLS-KEY-SIGN",ConnectionErrors.tlsReason(failure))
+        } finally { root.deleteRecursively() }
     }
     @Test fun tlsFailureCategoriesAreSpecificWithoutExposingRawDetails() {
         val pin = SSLHandshakeException("handshake failed").apply {

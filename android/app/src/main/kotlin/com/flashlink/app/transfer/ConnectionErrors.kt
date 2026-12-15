@@ -15,7 +15,7 @@ object ConnectionErrors {
             detail.contains("fingerprint") || detail.contains("pin mismatch") -> "TLS-PIN-MISMATCH"
             detail.contains("certificate chain") || detail.contains("certificate_required") || detail.contains("no certificate") || detail.contains("empty client certificate") -> "TLS-CERT-CHAIN"
             chain.any { it is java.security.InvalidKeyException || it is java.security.SignatureException || it is java.security.ProviderException } -> "TLS-KEY-SIGN"
-            detail.contains("signature") || detail.contains("private key") -> "TLS-KEY-SIGN"
+            detail.contains("signature") || detail.contains("private key") || detail.contains("incompatible digest") || detail.contains("unsupported digest") || detail.contains("ecdsa") -> "TLS-KEY-SIGN"
             detail.contains("cipher") || detail.contains("protocol_version") || detail.contains("no shared") -> "TLS-NEGOTIATION"
             else -> "TLS-HANDSHAKE"
         }
@@ -28,6 +28,7 @@ object ConnectionErrors {
                 val hint = when(reason) {
                     "TLS-CERT-EXPIRED", "TLS-CERT-CLOCK" -> "Check automatic date and time on both phones."
                     "TLS-PIN-MISMATCH" -> "Scan a fresh QR from the intended receiver. Never approve a mismatch."
+                    "TLS-KEY-SIGN" -> "This device could not use its TLS signing key. Update both phones and report this code if it persists."
                     else -> "Keep both phones on the same FlashLink version and report this code."
                 }
                 "Authentication failed [$reason; ${stage ?: "TLS"}]. $hint"
