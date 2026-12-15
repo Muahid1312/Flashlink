@@ -12,7 +12,7 @@ import android.graphics.Bitmap
 import android.util.Size
 import java.io.ByteArrayOutputStream
 
-/** Only lists user-granted media, own downloads, and visible launchable standalone APKs. */
+/** Lists user-authorized media, accessible downloads, and visible launchable app packages. */
 internal object DeviceLibrary {
     const val PAGE = 80
     fun permissions(category: String): Array<String> = when {
@@ -40,15 +40,19 @@ internal object DeviceLibrary {
         context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
             .mapNotNull { it.activityInfo?.applicationInfo }.distinctBy { it.packageName }
             .filter { it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 }
-    fun list(context: Context, category: String, offset: Int): Map<String,Any?> {
+    fun list(context: Context, category: String, offset: Int, search: String = ""): Map<String,Any?> {
         require(category in setOf("photos","videos","music","apps","documents","other","received"))
         require(offset in 0..100000)
+        val needle = search.trim().take(120).lowercase(java.util.Locale.ROOT)
+        fun matches(vararg values: String) = needle.isEmpty() || values.any { it.lowercase(java.util.Locale.ROOT).contains(needle) }
         val state = access(context,category)
         if(state == "denied") return mapOf("access" to state,"items" to emptyList<Any>(),"more" to false)
         if(category == "apps") {
             val pm = context.packageManager
             val entries = visibleApps(context).sortedBy { it.loadLabel(pm).toString().lowercase(java.util.Locale.ROOT) }
                 .mapNotNull { app ->
+                    val label = app.loadLabel(pm).toString()
+                    if(!matches(label,app.packageName)) return@mapNotNull null
                     val file = java.io.File(app.publicSourceDir ?: app.sourceDir)
                     if(!file.isFile || !file.canRead()) return@mapNotNull null
                     val split = !app.splitSourceDirs.isNullOrEmpty()
@@ -57,7 +61,7 @@ internal object DeviceLibrary {
                     val revision = if(split) runCatching { pm.getPackageInfo(app.packageName,0).lastUpdateTime }.getOrNull() ?: return@mapNotNull null else null
                     mapOf("uri" to ApkSourceProvider.uri(context,app.packageName,revision).toString(),
                         "name" to "${app.packageName}.${if(split) "apks" else "apk"}",
-                        "label" to (app.loadLabel(pm).toString() + if(split) " · APK set" else ""),"bytes" to if(split) null else file.length(),
+                        "label" to (label + if(split) " · APK set" else ""),"bytes" to if(split) null else file.length(),
                         "mimeType" to if(split) "application/zip" else "application/vnd.android.package-archive")
                 }
             return mapOf("access" to state,"items" to entries.drop(offset).take(PAGE),"more" to (entries.size > offset+PAGE))
@@ -78,6 +82,7 @@ internal object DeviceLibrary {
         context.contentResolver.query(collection,columns,selection,args,"${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${android.provider.BaseColumns._ID} DESC")?.use { cursor ->
             while(cursor.moveToNext()) {
                 val name = cursor.getString(1) ?: continue
+                if(!matches(name)) continue
                 val mime = cursor.getString(3) ?: "application/octet-stream"
                 val kind = com.flashlink.app.transfer.AutomaticDestination.category(name,mime)
                 if(category == "documents" && kind != "Documents" || category == "other" && kind !in setOf("Others","Apps")) continue

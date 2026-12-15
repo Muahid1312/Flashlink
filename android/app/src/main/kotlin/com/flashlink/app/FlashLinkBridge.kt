@@ -50,7 +50,8 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
             "listLibrary" -> {
                 val category = call.argument<String>("category") ?: ""
                 val offset = call.argument<Int>("offset") ?: 0
-                background(result) { DeviceLibrary.list(activity,category,offset) }
+                val search = call.argument<String>("search") ?: ""
+                background(result) { DeviceLibrary.list(activity,category,offset,search) }
             }
             "libraryThumbnail" -> background(result) {
                 runCatching { DeviceLibrary.thumbnail(activity,call.argument<String>("uri") ?: "") }.getOrNull()

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
   final entries = <LibraryEntry>[];
   final thumbnails = <String, Future<Uint8List?>>{};
   final searchController = TextEditingController();
+  Timer? searchTimer;
 
   @override
   void initState() {
@@ -38,6 +40,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    searchTimer?.cancel();
     searchController.dispose();
     super.dispose();
   }
@@ -45,13 +48,19 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) { load(); }
   }
+  void searchChanged(String value) {
+    searchTimer?.cancel();
+    generation++;
+    setState(() { search = value; entries.clear(); more = false; loading = true; error = null; });
+    searchTimer = Timer(const Duration(milliseconds: 250), () { if (mounted) { load(); } });
+  }
   Future<void> load({bool append = false}) async {
     if (!mounted || append && loading) { return; }
     final token = ++generation;
     final category = categories[tab];
     setState(() { loading = true; error = null; if (!append) { entries.clear(); thumbnails.clear(); more = false; } });
     try {
-      final page = await ref.read(androidBridgeProvider).listLibrary(category, entries.length);
+      final page = await ref.read(androidBridgeProvider).listLibrary(category, entries.length, search: search);
       if (!mounted || token != generation) { return; }
       setState(() { access = page.access; entries.addAll(page.entries); more = page.more; loading = false; });
     } catch (_) {
@@ -70,12 +79,15 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
   Widget thumbnail(LibraryEntry item) {
     final icon = Icon(icons[tab], size: 30);
     if (tab != 0 && tab != 1 && tab != 3) { return icon; }
+    if (!thumbnails.containsKey(item.file.uri) && thumbnails.length >= 256) {
+      thumbnails.remove(thumbnails.keys.first);
+    }
     return FutureBuilder<Uint8List?>(
       future: thumbnails.putIfAbsent(item.file.uri, () => ref.read(androidBridgeProvider).thumbnail(item.file.uri)),
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         if (bytes == null) { return icon; }
-        return Image.memory(bytes, fit: BoxFit.cover, errorBuilder: (_, _, _) => icon);
+        return Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 160, errorBuilder: (_, _, _) => icon);
       },
     );
   }
@@ -89,7 +101,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
     final selected = ref.watch(selectionProvider).asData?.value ?? [];
     final selectedUris = selected.map((item) => item.uri).toSet();
     final bytes = selected.fold<int>(0, (sum, file) => sum + (file.bytes ?? 0));
-    final visible = entries.where((item) => item.label.toLowerCase().contains(search.toLowerCase()) || item.file.name.toLowerCase().contains(search.toLowerCase())).toList();
+    final visible = entries;
     final visual = tab == 0 || tab == 1;
     return Scaffold(
       appBar: AppBar(title: const Text('Select files'), actions: [
@@ -99,11 +111,11 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
         SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
           for (var i = 0; i < labels.length; i++) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(
             avatar: Icon(icons[i], size: 18), label: Text(labels[i]), selected: tab == i,
-            onSelected: (_) { if (tab != i) { setState(() { tab = i; search = ''; searchController.clear(); }); load(); } },
+            onSelected: (_) { if (tab != i) { searchTimer?.cancel(); setState(() { tab = i; search = ''; searchController.clear(); }); load(); } },
           )),
         ])),
-        Padding(padding: const EdgeInsets.all(12), child: TextField(controller: searchController, onChanged: (value) => setState(() => search = value),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search loaded files', border: OutlineInputBorder()))),
+        Padding(padding: const EdgeInsets.all(12), child: TextField(controller: searchController, onChanged: searchChanged, maxLength: 120,
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search this category', counterText: '', border: OutlineInputBorder()))),
         if (tab == 3) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Share standalone APKs or complete .apks archives (up to 1 GB). Split archives need a compatible installer; private app data is never shared.')),
         if (tab == 4 || tab == 5) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
           const Text('Browse downloads or grant a folder once to browse its contents inside FlashLink.'),
