@@ -48,10 +48,24 @@ void main() {
 
   testWidgets('home routes to send, picker entry and disabled transfer controls', (tester) async {
     await launch(tester);
+    const channel = MethodChannel('app.flashlink/native.v1');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'listLibrary') {
+        return {'access':'full','more':false,'items':[]};
+      }
+      throw StateError('Unexpected native library call: ${call.method}');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
     expect(find.text('FlashLink'), findsOneWidget);
     await tester.tap(find.text('SEND'));
     await tester.pumpAndSettle();
     expect(find.text('Select files'), findsOneWidget);
+    expect(find.text('No matching files available'), findsOneWidget);
+    expect(calls, contains('listLibrary'));
+    expect(calls, isNot(contains('pickFiles')));
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(find.text('Choose files'), findsOneWidget);
@@ -205,6 +219,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, isNot(contains('pickFiles')));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('library errors show a retry action that reloads the native catalog', (tester) async {
+    final container = await launch(tester);
+    const channel = MethodChannel('app.flashlink/native.v1');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var attempts = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'listLibrary') { throw StateError('Unexpected method'); }
+      attempts++;
+      if (attempts == 1) { throw PlatformException(code:'LIBRARY_UNAVAILABLE'); }
+      return {'access':'full','more':false,'items':[]};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    container.read(routerProvider).go('/library');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Library unavailable. Check access and try again.'));
+    await tester.pumpAndSettle();
+    expect(attempts,2);
+    expect(find.text('No matching files available'), findsOneWidget);
+    expect(tester.takeException(),isNull);
   });
 
   testWidgets('library search requests the whole category rather than filtering only the loaded page', (tester) async {

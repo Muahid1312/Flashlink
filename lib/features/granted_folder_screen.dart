@@ -22,7 +22,7 @@ class _GrantedFolderScreenState extends ConsumerState<GrantedFolderScreen> {
     final token = ++generation;
     setState(() { loading = true; error = null; if (!append) { entries.clear(); more = false; } });
     try {
-      final page = await ref.read(androidBridgeProvider).listGrantedFolder(trail.isEmpty ? null : trail.last.file.uri,entries.length);
+      final page = await ref.read(androidBridgeProvider).listGrantedFolder(trail.isEmpty ? null : trail.last.file.uri,entries.length).timeout(const Duration(seconds: 15));
       if (!mounted || token != generation) { return; }
       setState(() { granted = page.granted; entries.addAll(page.entries); more = page.more; loading = false; });
     } catch (_) {

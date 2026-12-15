@@ -60,7 +60,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
     final category = categories[tab];
     setState(() { loading = true; error = null; if (!append) { entries.clear(); thumbnails.clear(); more = false; } });
     try {
-      final page = await ref.read(androidBridgeProvider).listLibrary(category, entries.length, search: search);
+      final page = await ref.read(androidBridgeProvider).listLibrary(category, entries.length, search: search).timeout(const Duration(seconds: 15));
       if (!mounted || token != generation) { return; }
       setState(() { access = page.access; entries.addAll(page.entries); more = page.more; loading = false; });
     } catch (_) {
