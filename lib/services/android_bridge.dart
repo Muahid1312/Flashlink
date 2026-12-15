@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import '../domain/models.dart';
 
 /// Versioned contract shared with FlashLinkBridge.kt. No discovery is started.

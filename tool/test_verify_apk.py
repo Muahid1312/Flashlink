@@ -27,6 +27,13 @@ class ApkMetadataTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify(self.fixture() + '\napplication-debuggable', 'preview', '0.1.0', '2')
 
+    def test_library_permissions_are_allowed(self):
+        badging = self.fixture() + '\n' + '\n'.join(
+            f"uses-permission: name='android.permission.{name}'"
+            for name in ['READ_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO',
+                         'READ_MEDIA_AUDIO', 'READ_MEDIA_VISUAL_USER_SELECTED'])
+        verify(badging, 'preview', '0.1.0', '2')
+
     def test_unrelated_permissions_are_rejected(self):
         with self.assertRaises(ValueError):
             verify(self.fixture() + "\nuses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'", 'preview', '0.1.0', '2')

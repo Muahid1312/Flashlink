@@ -66,11 +66,11 @@ internal object DeviceLibrary {
             else -> if(Build.VERSION.SDK_INT >= 29) MediaStore.Downloads.EXTERNAL_CONTENT_URI else
                 return mapOf("access" to state,"items" to emptyList<Any>(),"more" to false)
         }
-        val columns = arrayOf(MediaStore.MediaColumns._ID,MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.SIZE,MediaStore.MediaColumns.MIME_TYPE)
+        val columns = arrayOf(android.provider.BaseColumns._ID,MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.SIZE,MediaStore.MediaColumns.MIME_TYPE)
         val items = mutableListOf<Map<String,Any?>>()
         var eligible = 0
         val selection = if(Build.VERSION.SDK_INT >= 29) "${MediaStore.MediaColumns.IS_PENDING}=0" else null
-        context.contentResolver.query(collection,columns,selection,null,"${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${MediaStore.MediaColumns._ID} DESC")?.use { cursor ->
+        context.contentResolver.query(collection,columns,selection,null,"${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${android.provider.BaseColumns._ID} DESC")?.use { cursor ->
             while(cursor.moveToNext()) {
                 val name = cursor.getString(1) ?: continue
                 val mime = cursor.getString(3) ?: "application/octet-stream"

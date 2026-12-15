@@ -168,6 +168,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('device library selects photos and videos across tabs without system picker', (tester) async {
+    final container = await launch(tester);
+    const channel = MethodChannel('app.flashlink/native.v1');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'libraryThumbnail') { return null; }
+      if (call.method == 'listLibrary') {
+        final category = (call.arguments as Map)['category'];
+        final video = category == 'videos';
+        return {'access':'full','more':false,'items':[
+          {'uri':video ? 'content://media/video/2' : 'content://media/image/1',
+            'name':video ? 'clip.mp4' : 'photo.jpg','bytes':1234,'mimeType':video ? 'video/mp4' : 'image/jpeg'},
+        ]};
+      }
+      throw StateError('Unexpected picker call');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    container.read(routerProvider).go('/send');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Browse device library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('photo.jpg'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Videos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('clip.mp4'));
+    await tester.pumpAndSettle();
+    expect(container.read(selectionProvider).asData!.value.length, 2);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(calls, isNot(contains('pickFiles')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('automatic destination permits accepting without opening picker', (tester) async {
+    final container = await launch(tester);
+    final platform = container.read(transferPlatformProvider) as FakeTransferPlatform;
+    platform.emit({'status':'waitingForApproval','direction':'received','ready':true,'secure':true,'id':'incoming',
+      'destinationChosen':true,'destinationLabel':'Download/FlashLink','fileCount':1,'total':1234,
+      'files':[{'name':'photo.jpg','size':1234,'mime':'image/jpeg'}]});
+    container.read(routerProvider).go('/transfer');
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Accept files'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Destination: Download/FlashLink'), findsOneWidget);
+    final accept = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Accept files'));
+    expect(accept.onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('incoming files preview shows sizes and supports choosing a folder before approval', (tester) async {
     final container = await launch(tester, size: const Size(320, 800), textScale: 1.4);
     final platform = container.read(transferPlatformProvider) as FakeTransferPlatform;

@@ -115,7 +115,9 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
         visible.isEmpty && !more ? const Center(child: Text('No matching files available')) :
         NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            if (notification.metrics.extentAfter < 200 && more && !loading) { load(append: true); }
+            if (notification.metrics.extentAfter < 200 && more && !loading) {
+              WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && more && !loading) { load(append: true); } });
+            }
             return false;
           },
           child: visual ? GridView.builder(

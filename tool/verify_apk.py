@@ -29,7 +29,9 @@ def verify(badging, mode, version, code):
                           'android.permission.ACCESS_NETWORK_STATE', 'android.permission.NEARBY_WIFI_DEVICES',
                           'android.permission.CAMERA',
                           'android.permission.ACCESS_COARSE_LOCATION', 'android.permission.ACCESS_FINE_LOCATION',
-                          'android.permission.POST_NOTIFICATIONS', expected_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
+                          'android.permission.POST_NOTIFICATIONS', 'android.permission.READ_EXTERNAL_STORAGE',
+                          'android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_MEDIA_VIDEO',
+                          'android.permission.READ_MEDIA_AUDIO', 'android.permission.READ_MEDIA_VISUAL_USER_SELECTED', expected_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
     if not required <= permissions or permissions - allowed:
         raise ValueError('Unexpected APK permissions; inspect the merged manifest')
 
