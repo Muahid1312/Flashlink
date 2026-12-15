@@ -207,6 +207,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('library search requests the whole category rather than filtering only the loaded page', (tester) async {
+    final container = await launch(tester);
+    const channel = MethodChannel('app.flashlink/native.v1');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final queries = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'libraryThumbnail') { return null; }
+      if (call.method == 'listLibrary') {
+        final query = (call.arguments as Map)['search'] as String;
+        queries.add(query);
+        return {'access':'full','more':false,'items':query.isEmpty ? [] : [
+          {'uri':'content://media/image/900','name':'mountain.jpg','bytes':100,'mimeType':'image/jpeg'},
+        ]};
+      }
+      throw StateError('Unexpected native method');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    container.read(routerProvider).go('/library');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField),'mountain');
+    await tester.pump(const Duration(milliseconds:300));
+    await tester.pumpAndSettle();
+    expect(queries, contains('mountain'));
+    expect(find.text('mountain.jpg'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('granted folder navigation selects a nested file without repeated picker', (tester) async {
     final container = await launch(tester);
     const channel = MethodChannel('app.flashlink/native.v1');
