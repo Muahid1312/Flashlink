@@ -66,7 +66,7 @@ dependencies {
 // Robolectric 4.17 otherwise downloads SDKs during test execution, outside the
 // Gradle dependency cache. Resolve pinned SDK jars first; no runtime HTTP fetch.
 val robolectricSdkVersions = listOf(
-    "9-robolectric-4913185-2-i7",   // API 28, all existing @Config tests
+    "9-robolectric-4913185-2-i7",   // API 28 ledger and network tests
     "16-robolectric-13921718-i7", // compile SDK 36
     "17-robolectric-15733970-i7"  // highest SDK for compile-time resources
 )
@@ -89,6 +89,10 @@ val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
 }
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     dependsOn(prepareRobolectricSdk)
+    // Android 16 framework initialization in Robolectric 4.17 reflects into
+    // SharedSecrets/JavaIOFileDescriptorAccess on Java 21. Scope the export
+    // to forked unit-test JVMs only; never change Android runtime security.
+    jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED")
     systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
     systemProperty("robolectric.usePreinstrumentedJars", "true")
     testLogging {
