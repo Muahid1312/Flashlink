@@ -5,10 +5,33 @@ import javax.net.ssl.SSLException
 
 /** Socket stage errors retain a useful cause without leaking endpoints or secret metadata. */
 object ConnectionErrors {
-    fun describe(error: Throwable?, listening: Boolean = false): String {
+    // Fixed categories only: never display raw TLS records, certificate pins, or endpoints.
+    fun tlsReason(error: Throwable?): String {
+        val chain = generateSequence(error) { it.cause }.take(8).toList()
+        val detail = chain.joinToString(" ") { it.message.orEmpty().lowercase(java.util.Locale.ROOT) }
+        return when {
+            chain.any { it is java.security.cert.CertificateExpiredException } -> "TLS-CERT-EXPIRED"
+            chain.any { it is java.security.cert.CertificateNotYetValidException } -> "TLS-CERT-CLOCK"
+            detail.contains("fingerprint") || detail.contains("pin mismatch") -> "TLS-PIN-MISMATCH"
+            detail.contains("certificate chain") || detail.contains("certificate_required") || detail.contains("no certificate") || detail.contains("empty client certificate") -> "TLS-CERT-CHAIN"
+            chain.any { it is java.security.InvalidKeyException || it is java.security.SignatureException || it is java.security.ProviderException } -> "TLS-KEY-SIGN"
+            detail.contains("signature") || detail.contains("private key") -> "TLS-KEY-SIGN"
+            detail.contains("cipher") || detail.contains("protocol_version") || detail.contains("no shared") -> "TLS-NEGOTIATION"
+            else -> "TLS-HANDSHAKE"
+        }
+    }
+    fun describe(error: Throwable?, listening: Boolean = false, stage: String? = null): String {
         val chain = generateSequence(error) { it.cause }.take(8).toList()
         return when {
-            chain.any { it is SSLException || it is java.security.cert.CertificateException } -> "Authentication failed. Scan a fresh receiver QR and compare the pairing code on both phones. Never accept a mismatch."
+            chain.any { it is SSLException || it is java.security.cert.CertificateException || it is java.security.GeneralSecurityException || it is java.security.ProviderException } -> {
+                val reason = tlsReason(error)
+                val hint = when(reason) {
+                    "TLS-CERT-EXPIRED", "TLS-CERT-CLOCK" -> "Check automatic date and time on both phones."
+                    "TLS-PIN-MISMATCH" -> "Scan a fresh QR from the intended receiver. Never approve a mismatch."
+                    else -> "Keep both phones on the same FlashLink version and report this code."
+                }
+                "Authentication failed [$reason; ${stage ?: "TLS"}]. $hint"
+            }
             chain.any { it is BindException } -> "Receiver listener could not start: the address changed or the port is in use. Close the session, refresh Wi-Fi, then tap Start receiving."
             chain.any { it is SocketTimeoutException } -> if(listening) "No sender connected before the invitation expired. Tap Start receiving for a fresh QR." else "Connection timed out. Keep the receiver listening and both phones on the same hotspot/Wi-Fi. Guest or client isolation may block connections."
             chain.any { it is NoRouteToHostException } -> "Phones are not on the same reachable network. Join the receiver's hotspot; disable VPN routing and guest/client isolation if enabled."

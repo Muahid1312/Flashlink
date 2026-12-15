@@ -39,6 +39,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
       - name: Set up Flutter 3.47.8
         id: flutter
@@ -98,7 +99,7 @@ jobs:
 
       - name: Build and verify debug APK
         id: apk
-        run: ./tool/build_apk.sh debug 2>&1 | tee "$RUNNER_TEMP/flashlink-apk.log"
+        run: bash tool/retry_dependency.sh ./tool/build_apk.sh debug 2>&1 | tee "$RUNNER_TEMP/flashlink-apk.log"
 
       - name: Check APK artifact
         id: verify
@@ -108,11 +109,11 @@ jobs:
       - name: Run native ledger and protocol tests
         id: native_tests
         working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon --max-workers=2 --console=plain 2>&1 | tee "$RUNNER_TEMP/flashlink-native_tests.log"
+        run: bash ../tool/retry_dependency.sh ./gradlew testDebugUnitTest --no-daemon --max-workers=2 --console=plain 2>&1 | tee "$RUNNER_TEMP/flashlink-native_tests.log"
 
       - name: Build and verify test-signed release preview
         id: preview
-        run: ./tool/build_apk.sh preview 2>&1 | tee "$RUNNER_TEMP/flashlink-preview.log"
+        run: bash tool/retry_dependency.sh ./tool/build_apk.sh preview 2>&1 | tee "$RUNNER_TEMP/flashlink-preview.log"
 
       - name: Check release preview artifact
         id: preview_verify

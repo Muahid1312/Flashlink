@@ -49,8 +49,17 @@ class ConnectionInvitationTest {
         val process = ProcessBuilder(File(System.getProperty("java.home"),"bin/keytool").absolutePath,"-genkeypair","-alias","node","-keyalg","EC","-groupname","secp256r1","-validity","2","-dname","CN=$name","-storetype","PKCS12","-keystore",file.path,"-storepass",password,"-keypass",password,"-noprompt").redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText(); check(process.waitFor() == 0) { output }
         val store = KeyStore.getInstance("PKCS12"); file.inputStream().use { store.load(it,password.toCharArray()) }
-        val factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()); factory.init(store,password.toCharArray())
-        return factory.keyManagers to (store.getCertificate("node") as X509Certificate)
+        val certificate = store.getCertificate("node") as X509Certificate
+        val manager = EcIdentityKeyManager("node",certificate,store.getKey("node",password.toCharArray()) as java.security.PrivateKey)
+        assertEquals("node",manager.chooseServerAlias("EC",null,null))
+        assertEquals("node",manager.chooseEngineServerAlias("EC_EC",null,null))
+        assertEquals("node",manager.chooseClientAlias(arrayOf("RSA","EC"),null,null))
+        assertEquals("node",manager.chooseEngineClientAlias(arrayOf("EC"),null,null))
+        assertNull(manager.chooseServerAlias("RSA",null,null))
+        assertNull(manager.chooseClientAlias(arrayOf("RSA"),null,null))
+        assertNull(manager.getPrivateKey("unknown"))
+        assertNull(manager.getCertificateChain(null))
+        return arrayOf<KeyManager>(manager) to certificate
     }
     private fun tlsPair(onboarding: Boolean = false, test: (SSLContext, SSLContext, String)->Unit) {
         val root = Files.createTempDirectory("flashlink-admission-test").toFile()
@@ -190,6 +199,19 @@ class ConnectionInvitationTest {
         assertNotEquals(code,SecureTransport.pairingCode(id,a,b,client,host))
         assertNotEquals(code,SecureTransport.pairingCode(id,a,"c".repeat(64),host,client))
         assertTrue(runCatching { SecureTransport.pairingCode(id,a,b,ByteArray(1),client) }.isFailure)
+    }
+    @Test fun tlsFailureCategoriesAreSpecificWithoutExposingRawDetails() {
+        val pin = SSLHandshakeException("handshake failed").apply {
+            initCause(java.security.cert.CertificateException("Peer fingerprint does not match your approval"))
+        }
+        assertEquals("TLS-PIN-MISMATCH",ConnectionErrors.tlsReason(pin))
+        val clock = SSLHandshakeException("handshake failed").apply {
+            initCause(java.security.cert.CertificateNotYetValidException("private detail"))
+        }
+        assertEquals("TLS-CERT-CLOCK",ConnectionErrors.tlsReason(clock))
+        assertFalse(ConnectionErrors.describe(clock,false,"SENDER-TLS").contains("private detail"))
+        assertTrue(ConnectionErrors.describe(clock,false,"SENDER-TLS").contains("SENDER-TLS"))
+        assertEquals("TLS-NEGOTIATION",ConnectionErrors.tlsReason(SSLHandshakeException("no shared cipher")))
     }
     @Test fun socketFailuresGiveActionableStageSpecificReasons() {
         assertTrue(ConnectionErrors.describe(java.net.ConnectException("ECONNREFUSED")).contains("Connection refused"))

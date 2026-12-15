@@ -41,14 +41,21 @@ object SecureTransport {
         return (number % 1_000_000).toString().padStart(6,'0')
     }
     fun peerFingerprint(socket: SSLSocket): String = fingerprint(socket.session.peerCertificates.single() as X509Certificate)
-    fun authenticate(socket: SSLSocket) {
-        socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
-        require(socket.enabledProtocols.isNotEmpty()) { "TLS 1.2 or newer is unavailable" }
-        socket.enabledCipherSuites = socket.supportedCipherSuites.filter { suite ->
+    private fun protocols(supported: Array<String>) = supported.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray().also {
+        require(it.isNotEmpty()) { "TLS 1.2 or newer is unavailable" }
+    }
+    private fun ciphers(supported: Array<String>) = supported.filter { suite ->
             (suite.contains("_GCM_") || suite.contains("_CHACHA20_")) &&
                 (suite.startsWith("TLS_AES_") || suite.startsWith("TLS_CHACHA20_") || suite.contains("_ECDHE_"))
-        }.toTypedArray()
-        require(socket.enabledCipherSuites.isNotEmpty()) { "No vetted AEAD cipher suite is available" }
+        }.toTypedArray().also { require(it.isNotEmpty()) { "No vetted AEAD cipher suite is available" } }
+    fun configureListener(listener: SSLServerSocket) {
+        listener.enabledProtocols = protocols(listener.supportedProtocols)
+        listener.enabledCipherSuites = ciphers(listener.supportedCipherSuites)
+        listener.needClientAuth = true
+    }
+    fun authenticate(socket: SSLSocket) {
+        socket.enabledProtocols = protocols(socket.supportedProtocols)
+        socket.enabledCipherSuites = ciphers(socket.supportedCipherSuites)
         socket.soTimeout = 15000
         socket.startHandshake() // The pinned trust manager must succeed; no insecure fallback.
         require(socket.session.peerCertificates.isNotEmpty())

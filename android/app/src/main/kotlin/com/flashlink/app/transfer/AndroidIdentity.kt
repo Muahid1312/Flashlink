@@ -37,14 +37,7 @@ class AndroidIdentity(context: Context) {
     fun forget() { check(preferences.edit().remove("approved-peer").commit()) }
     fun tls(confirmedPeer: String? = peer, pairing: Boolean = false): SSLContext {
         check(pairing || confirmedPeer != null) { "Compare and approve the receiver fingerprint first" }
-        val manager = object : X509ExtendedKeyManager() {
-            override fun getClientAliases(type: String?, issuers: Array<java.security.Principal>?): Array<String> = arrayOf(alias)
-            override fun chooseClientAlias(types: Array<out String>?, issuers: Array<java.security.Principal>?, socket: java.net.Socket?) = alias
-            override fun getServerAliases(type: String?, issuers: Array<java.security.Principal>?) = arrayOf(alias)
-            override fun chooseServerAlias(type: String?, issuers: Array<java.security.Principal>?, socket: java.net.Socket?) = if(type == "EC") alias else null
-            override fun getCertificateChain(selected: String?): Array<X509Certificate> = arrayOf(store.getCertificate(alias) as X509Certificate)
-            override fun getPrivateKey(selected: String?): PrivateKey = store.getKey(alias,null) as PrivateKey
-        }
+        val manager = EcIdentityKeyManager(alias,store.getCertificate(alias) as X509Certificate,store.getKey(alias,null) as PrivateKey)
         return if(pairing) SecureTransport.pairingContext(arrayOf(manager)) else SecureTransport.context(arrayOf(manager),confirmedPeer!!)
     }
 }

@@ -144,6 +144,7 @@ class TransferRuntime private constructor(private val context: Context) {
     }
     private fun connect(token: Int, attempts: Int, approvedPeer: String?) {
         var last: Exception? = null
+        var stage = "LOCAL-IDENTITY"
         for(attempt in 0 until attempts) {
             if(token != generation) return
             if(attempt > 0) {
@@ -155,16 +156,17 @@ class TransferRuntime private constructor(private val context: Context) {
             }
             try {
                 check(retired?.awaitQuiescent() != false && retired?.awaitReleased() != false) { "Previous file/provider or completion receipt is still closing; retry shortly" }
+                stage = "LOCAL-IDENTITY"
                 val tls = identity.tls(approvedPeer,pairing = owner && connectionMethod == "localWifi")
                 val socket = if(owner) {
                     val activeLease = lease ?: error("Pairing session missing")
                     val listener = tls.serverSocketFactory.createServerSocket() as SSLServerSocket
                     server = listener; listener.reuseAddress = true
-                    listener.enabledProtocols = listener.supportedProtocols.filter { it in listOf("TLSv1.2","TLSv1.3") }.toTypedArray()
-                    listener.needClientAuth = true
+                    SecureTransport.configureListener(listener)
+                    stage = "RECEIVER-LISTEN"
                     listener.bind(InetSocketAddress(InetAddress.getByName(host),port),1)
                     if(token != generation) { listener.close(); return }
-                    update(latest + mapOf("listenerReady" to true,"message" to "Receiver listening. Scan its QR on the sender; invitation expires in two minutes."))
+                    update(latest + mapOf("listenerReady" to true,"connectionStage" to stage,"message" to "Receiver listening. Select this phone or scan its QR; invitation expires in two minutes."))
                     var accepted: SSLSocket? = null
                     var rejects = 0
                     while(accepted == null && activeLease.remainingMillis() > 0 && token == generation) {
@@ -172,7 +174,10 @@ class TransferRuntime private constructor(private val context: Context) {
                         val candidate = listener.accept() as SSLSocket; connecting = candidate
                         candidate.tcpNoDelay = true; candidate.keepAlive = true
                         try {
+                            stage = "RECEIVER-TLS"
+                            update(latest + mapOf("connectionStage" to stage,"message" to "Authenticating incoming phone…"))
                             SecureTransport.authenticate(candidate)
+                            stage = "RECEIVER-PAIRING"
                             val candidatePin = SecureTransport.peerFingerprint(candidate)
                             check(approvedPeer == null || approvedPeer == candidatePin) { "Authentication failed: peer certificate changed" }
                             var comparisonCode: String? = null
@@ -185,7 +190,7 @@ class TransferRuntime private constructor(private val context: Context) {
                         } catch(e:Exception) {
                             runCatching { candidate.close() }; connecting = null
                             if(activeLease.remainingMillis() <= 0 || decision != null || ++rejects >= 5 || e !is SSLException) throw e
-                            if(token == generation) update(latest + mapOf("message" to "Authentication failed for an incoming peer. Still listening: scan this receiver's QR again.","pairingCode" to null))
+                            if(token == generation) update(latest + mapOf("message" to "${ConnectionErrors.describe(e,true,stage)} Receiver still listening; retry with a fresh QR.","connectionStage" to stage,"connectionErrorCode" to ConnectionErrors.tlsReason(e),"pairingCode" to null))
                             android.util.Log.w("FlashLinkConnection","Rejected a TLS peer (${e.javaClass.simpleName}); waiting for the approved phone")
                         }
                     }
@@ -199,11 +204,16 @@ class TransferRuntime private constructor(private val context: Context) {
                         if(local.network != null) local.network.bindSocket(raw)
                         raw.bind(InetSocketAddress(local.address,0))
                     }
+                    stage = "SENDER-TCP"
+                    update(latest + mapOf("connectionStage" to stage,"message" to "Opening connection to receiver…"))
                     raw.connect(InetSocketAddress(host,port),15000)
+                    stage = "SENDER-TLS"
+                    update(latest + mapOf("connectionStage" to stage,"message" to "Verifying receiver certificate…"))
                     (tls.socketFactory.createSocket(raw,host,port,true) as SSLSocket).also {
                         connecting = it; rawConnecting = null
                         SecureTransport.authenticate(it)
                         if(token != generation) { it.close(); throw IOException("Connection cancelled") }
+                        stage = "SENDER-PAIRING"
                         ConnectionHandshake.client(it,invitation,peerName,identity.fingerprint,SecureTransport.peerFingerprint(it)) { code ->
                             if(token == generation) update(latest + mapOf("pairingCode" to code,
                                 "message" to "Compare the pairing code on both phones. Accept on the receiver only if they match."))
@@ -281,7 +291,7 @@ class TransferRuntime private constructor(private val context: Context) {
             }
         }
         if(token == generation) {
-            update(latest + mapOf("status" to "connectionLost","ready" to false,"secure" to false,"pairingCode" to null,"listenerReady" to false,"message" to ConnectionErrors.describe(last,owner)))
+            update(latest + mapOf("status" to "connectionLost","ready" to false,"secure" to false,"pairingCode" to null,"listenerReady" to false,"connectionStage" to stage,"connectionErrorCode" to (if(last is SSLException || last is java.security.GeneralSecurityException || last is java.security.ProviderException) ConnectionErrors.tlsReason(last) else stage),"message" to ConnectionErrors.describe(last,owner,stage)))
             service?.stopIfIdle()
         }
     }
