@@ -62,3 +62,36 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
 }
+
+// Robolectric 4.17 otherwise downloads SDKs during test execution, outside the
+// Gradle dependency cache. Resolve pinned SDK jars first; no runtime HTTP fetch.
+val robolectricSdkVersions = listOf(
+    "9-robolectric-4913185-2-i7",   // API 28, all existing @Config tests
+    "16-robolectric-13921718-i7", // compile SDK 36
+    "17-robolectric-15733970-i7"  // highest SDK for compile-time resources
+)
+val robolectricSdkConfigurations = robolectricSdkVersions.map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version")
+    ).apply { isTransitive = false }
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
+    from(robolectricSdkConfigurations)
+    into(robolectricSdkDir)
+    doLast {
+        robolectricSdkVersions.forEach { version ->
+            check(robolectricSdkDir.get().file("android-all-instrumented-$version.jar").asFile.length() > 0L) {
+                "Missing Robolectric SDK $version"
+            }
+        }
+    }
+}
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    dependsOn(prepareRobolectricSdk)
+    systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+    systemProperty("robolectric.usePreinstrumentedJars", "true")
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

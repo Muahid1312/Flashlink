@@ -106,6 +106,11 @@ jobs:
         run: test -s build/artifacts/flashlink-debug.apk
 
       # Flutter's build creates ignored Android local.properties for this runner.
+      - name: Prefetch pinned Robolectric SDKs
+        id: robolectric_sdk
+        working-directory: android
+        run: bash ../tool/retry_dependency.sh ./gradlew :app:prepareRobolectricSdk --no-daemon --max-workers=2 --console=plain 2>&1 | tee "$RUNNER_TEMP/flashlink-robolectric_sdk.log"
+
       - name: Run native ledger and protocol tests
         id: native_tests
         working-directory: android
@@ -135,6 +140,17 @@ jobs:
           name: FlashLink-Android-Preview-APK
           path: build/artifacts/flashlink-preview.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload native test failure reports
+        if: failure() && steps.native_tests.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: FlashLink-Native-Test-Reports
+          path: |
+            build/app/test-results/testDebugUnitTest
+            build/app/reports/tests/testDebugUnitTest
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Annotate a failed build

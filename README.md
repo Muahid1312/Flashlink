@@ -187,3 +187,6 @@ On Android 10+ new received files default to the public Download/FlashLink/{Imag
 
 ## In-app file library
 Send → Browse device library displays photos, videos, audio, visible standalone user-installed APKs, and accessible Downloads documents. Select across categories, then Done and pair as before. Android grants media access only after a user action; Android 14+ partial photo access is respected. The existing picker remains an optional explicit fallback for arbitrary documents outside accessible Downloads. Split APKs and private app data are not shared. Package visibility uses only launcher queries, not QUERY_ALL_PACKAGES. Media access may be revoked after selection; source validation still checks the actual bytes before sending. No APK is automatically installed.
+
+### Native CI reliability
+Robolectric 4.17 API 28 runtime and API 36/37 framework jars are pinned and pre-resolved by Gradle in a separate `prepareRobolectricSdk` task, using the standard Maven Central dependency cache. Test JVMs load those local jars rather than using the runtime SDK downloader. Dependency failures stop the build, and failed native test reports are retained. All existing tests and the APK publication gate remain mandatory.
