@@ -49,13 +49,16 @@ internal object DeviceLibrary {
             val pm = context.packageManager
             val entries = visibleApps(context).sortedBy { it.loadLabel(pm).toString().lowercase(java.util.Locale.ROOT) }
                 .mapNotNull { app ->
-                    // Split APK sets cannot be represented by a single installable APK.
-                    if(!app.splitSourceDirs.isNullOrEmpty()) return@mapNotNull null
                     val file = java.io.File(app.publicSourceDir ?: app.sourceDir)
                     if(!file.isFile || !file.canRead()) return@mapNotNull null
-                    mapOf("uri" to ApkSourceProvider.uri(context,app.packageName).toString(),
-                        "name" to "${app.packageName}.apk","label" to app.loadLabel(pm).toString(),"bytes" to file.length(),
-                        "mimeType" to "application/vnd.android.package-archive")
+                    val split = !app.splitSourceDirs.isNullOrEmpty()
+                    val parts = (app.splitPublicSourceDirs ?: app.splitSourceDirs ?: emptyArray()).map { java.io.File(it) }
+                    if(split && (parts.any { !it.isFile || !it.canRead() } || parts.fold(file.length()) { total, part -> total + part.length() } > ApkBundle.MAX_BYTES)) return@mapNotNull null
+                    val revision = if(split) runCatching { pm.getPackageInfo(app.packageName,0).lastUpdateTime }.getOrNull() ?: return@mapNotNull null else null
+                    mapOf("uri" to ApkSourceProvider.uri(context,app.packageName,revision).toString(),
+                        "name" to "${app.packageName}.${if(split) "apks" else "apk"}",
+                        "label" to (app.loadLabel(pm).toString() + if(split) " · APK set" else ""),"bytes" to if(split) null else file.length(),
+                        "mimeType" to if(split) "application/zip" else "application/vnd.android.package-archive")
                 }
             return mapOf("access" to state,"items" to entries.drop(offset).take(PAGE),"more" to (entries.size > offset+PAGE))
         }
@@ -90,7 +93,8 @@ internal object DeviceLibrary {
         val uri = Uri.parse(value)
         if(uri.scheme != "content") return null
         val bitmap = if(uri.authority == "${context.packageName}.apk-source") {
-            val info = visibleApps(context).firstOrNull { it.packageName == uri.lastPathSegment } ?: return null
+            val packageName = if(uri.pathSegments.size == 3 && uri.pathSegments[0] == "bundle") uri.pathSegments[1] else uri.lastPathSegment
+            val info = visibleApps(context).firstOrNull { it.packageName == packageName } ?: return null
             val drawable = info.loadIcon(context.packageManager)
             Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888).also {
                 drawable.setBounds(0,0,96,96); drawable.draw(android.graphics.Canvas(it))

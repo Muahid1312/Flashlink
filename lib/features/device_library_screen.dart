@@ -104,7 +104,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
         ])),
         Padding(padding: const EdgeInsets.all(12), child: TextField(controller: searchController, onChanged: (value) => setState(() => search = value),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search loaded files', border: OutlineInputBorder()))),
-        if (tab == 3) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Share standalone APKs of visible user-installed apps. Split APKs are excluded; app data is never shared.')),
+        if (tab == 3) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Share standalone APKs or complete .apks archives (up to 1 GB). Split archives need a compatible installer; private app data is never shared.')),
         if (tab == 4 || tab == 5) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
           const Text('Browse downloads or grant a folder once to browse its contents inside FlashLink.'),
           TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GrantedFolderScreen())), child: const Text('Browse granted folder')),

@@ -17,7 +17,7 @@ internal object AutomaticDestination {
         val extension = name.substringAfterLast('.',"").lowercase(java.util.Locale.ROOT)
         val type = mime.lowercase(java.util.Locale.ROOT)
         return when {
-            extension == "apk" || type == "application/vnd.android.package-archive" -> "Apps"
+            extension in setOf("apk","apks") || type == "application/vnd.android.package-archive" -> "Apps"
             type.startsWith("image/") || extension in setOf("jpg","jpeg","png","gif","webp","heic","heif","bmp","svg") -> "Images"
             type.startsWith("video/") || extension in setOf("mp4","mkv","mov","avi","webm","3gp") -> "Videos"
             type.startsWith("audio/") || extension in setOf("mp3","wav","m4a","flac","ogg","aac","opus") -> "Music"
