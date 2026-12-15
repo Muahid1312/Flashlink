@@ -182,7 +182,8 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
             check(saved.sources.size == saved.manifest.files.size)
             saved.sources.forEach { context.contentResolver.openAssetFileDescriptor(Uri.parse(it),"r")?.use { } ?: error("Source missing") }
         } else {
-            check(saved.destination != null && context.contentResolver.persistedUriPermissions.any { it.uri.toString() == saved.destination && it.isWritePermission })
+            check(saved.destination != null && (saved.destination == AutomaticDestination.ID && AutomaticDestination.supported ||
+                context.contentResolver.persistedUriPermissions.any { it.uri.toString() == saved.destination && it.isWritePermission }))
             saved.manifest.files.forEach { meta ->
                 val n = offset(saved.manifest.id,meta.id)
                 check(n in 0..meta.size)
@@ -202,7 +203,9 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
     } }
     fun releaseUnused(candidates: List<String>) {
         val references = mutableSetOf<String>()
-        context.getSharedPreferences("flashlink-destination",0).getString("tree",null)?.let { references.add(it) }
+        val preferences = context.getSharedPreferences("flashlink-destination",0)
+        preferences.getString("tree-v2",null)?.let { references.add(it) }
+        if(!AutomaticDestination.supported) preferences.getString("tree",null)?.let { references.add(it) }
         readableDatabase.rawQuery("SELECT sources,destination FROM resume_jobs WHERE deleted=0 AND status NOT IN ('completed','cancelled')",null).use { c ->
             while(c.moveToNext()) {
                 val source = JSONArray(c.getString(0) ?: "[]"); repeat(source.length()) { references.add(source.getString(it)) }
@@ -237,7 +240,7 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
         // Slow/revoked SAF providers must not hold the ledger monitor during another transfer's checkpoint.
         var success = true
         for(value in cleanup.second) {
-            try { if(!DocumentsContract.deleteDocument(context.contentResolver,Uri.parse(value))) success = false }
+            try { if(!AutomaticDestination.delete(context.contentResolver,Uri.parse(value))) success = false }
             catch(_:FileNotFoundException) { /* An earlier cancellation cleanup already deleted it. */ }
             catch(_:Exception) { success = false }
         }
@@ -318,17 +321,18 @@ class PrivateReceiveStore(private val ledger: TransferLedger, private val saved:
         try {
         var finalized = 0L
         val resolver = ledger.context.contentResolver
-        val tree = Uri.parse(saved.destination ?: error("Destination is missing"))
-        val parent = DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))
+        val destination = saved.destination ?: error("Destination is missing")
+        val automatic = destination == AutomaticDestination.ID
+        val parent = if(automatic) null else Uri.parse(destination).let { DocumentsContract.buildDocumentUriUsingTree(it,DocumentsContract.getTreeDocumentId(it)) }
         val buffer = ByteArray(262144)
         for(file in manifest.files) {
             check(!cancelled.get()) { "Export cancelled" }
             // Persist newly-created URIs before copying, so interruption can safely clean or retry export.
             val old = ledger.readableDatabase.rawQuery("SELECT export_uri FROM resume_files WHERE job=? AND id=?",arrayOf(manifest.id,file.id)).use { if(it.moveToFirst()) it.getString(0) else null }
-            if(old != null) check(DocumentsContract.deleteDocument(resolver,Uri.parse(old))) { "Old interrupted export cannot be removed" }
+            if(old != null) check(AutomaticDestination.delete(resolver,Uri.parse(old))) { "Old interrupted export cannot be removed" }
             val uri = synchronized(this) {
                 check(!cancelled.get())
-                (DocumentsContract.createDocument(resolver,parent,file.mime.takeIf { it.matches(Regex("[A-Za-z0-9!#$&^_.+\\-]+/[A-Za-z0-9!#$&^_.+\\-]+")) }
+                (if(automatic) AutomaticDestination.create(resolver,file) else DocumentsContract.createDocument(resolver,parent!!,file.mime.takeIf { it.matches(Regex("[A-Za-z0-9!#$&^_.+\\-]+/[A-Za-z0-9!#$&^_.+\\-]+")) }
                     ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name.substringAfterLast('.',"").lowercase()) ?: "application/octet-stream",".${file.id}.part") ?: error("Cannot create destination")).also {
                     ledger.writableDatabase.execSQL("UPDATE resume_files SET export_uri=? WHERE job=? AND id=?",arrayOf(it.toString(),manifest.id,file.id))
                 }
@@ -345,7 +349,7 @@ class PrivateReceiveStore(private val ledger: TransferLedger, private val saved:
             exporting = null
             synchronized(this) {
                 check(!cancelled.get())
-                val finalUri = DocumentsContract.renameDocument(resolver,uri,"${file.id}_${file.name}") ?: error("Cannot finalize destination")
+                val finalUri = if(automatic) AutomaticDestination.publish(resolver,uri) else DocumentsContract.renameDocument(resolver,uri,"${file.id}_${file.name}") ?: error("Cannot finalize destination")
                 ledger.writableDatabase.execSQL("UPDATE resume_files SET export_uri=? WHERE job=? AND id=?",arrayOf(finalUri.toString(),manifest.id,file.id))
             }
         }
@@ -356,7 +360,7 @@ class PrivateReceiveStore(private val ledger: TransferLedger, private val saved:
         synchronized(outputs) { outputs.values.forEach { runCatching { it.close() } }; outputs.clear() }
         var success = true
         ledger.readableDatabase.rawQuery("SELECT export_uri FROM resume_files WHERE job=? AND export_uri IS NOT NULL",arrayOf(manifest.id)).use { c ->
-            while(c.moveToNext()) runCatching { if(!DocumentsContract.deleteDocument(ledger.context.contentResolver,Uri.parse(c.getString(0)))) success = false }.onFailure { success = false }
+            while(c.moveToNext()) runCatching { if(!AutomaticDestination.delete(ledger.context.contentResolver,Uri.parse(c.getString(0)))) success = false }.onFailure { success = false }
         }
         if(!File(ledger.context.filesDir,"transfer-parts/${manifest.id}").deleteRecursively()) success = false
         return success

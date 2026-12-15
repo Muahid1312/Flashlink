@@ -22,7 +22,7 @@ class TransferControls extends ConsumerWidget {
       if (!receiving && !transfer.incoming) { return const SizedBox.shrink(); }
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (receiving && !transfer.incoming) Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(transfer.destinationChosen ? 'Save folder selected' : 'Choose a save folder now or when the sender offers files.'),
+          Text(transfer.destinationChosen ? 'Save to ${transfer.data['destinationLabel'] ?? 'selected folder'}' : 'Choose a save folder on this Android version.'),
           TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('chooseDestination') : null,
             child: Text(transfer.choosingDestination ? 'Choosing folder…' : 'Choose destination folder')),
         ])),
@@ -36,7 +36,7 @@ class TransferControls extends ConsumerWidget {
       if(transfer.secure && transfer.data['authenticatedPeerFingerprint'] != null) ExpansionTile(title:const Text('Authenticated peer fingerprint'),children:[SelectableText(transfer.data['authenticatedPeerFingerprint'].toString())]), const SizedBox(height:12),
       if(transfer.data['message'] != null) Text(transfer.data['message'].toString()),
       if(receiving && !transfer.incoming) ...[
-        Text(transfer.destinationChosen ? 'Destination folder selected' : 'Choose the folder where approved files will be saved.'),
+        Text(transfer.destinationChosen ? 'Save to ${transfer.data['destinationLabel'] ?? 'selected folder'}' : 'Choose the folder where approved files will be saved.'),
         TextButton(onPressed:transfer.canChooseDestination ? () => controller.command('chooseDestination') : null,child:Text(transfer.choosingDestination ? 'Choosing folder…' : 'Choose destination folder')),
       ],
       if(!transfer.ready && !transfer.active) const Padding(padding:EdgeInsets.symmetric(vertical:16),child:PairingPanel()),
@@ -119,6 +119,8 @@ class IncomingFilesPanel extends ConsumerWidget {
           subtitle: Text('${formatBytes((item['size'] as num).toInt())} · ${item['mime']}')),
       TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('chooseDestination') : null,
         child: Text(transfer.choosingDestination ? 'Choosing folder…' : 'Choose destination folder')),
+      if (transfer.destinationChosen && transfer.data['destinationLabel'] != 'Download/FlashLink')
+        TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('automaticDestination') : null, child: const Text('Use FlashLink default folder')),
       const Text('No file bytes are accepted until you approve this exact request. Folder selection alone does not approve it.'),
       FilledButton(onPressed: transfer.secure && transfer.destinationChosen && !transfer.choosingDestination ? controller.accept : null, child: const Text('Accept files')),
       TextButton(onPressed: controller.reject, child: const Text('Reject')),

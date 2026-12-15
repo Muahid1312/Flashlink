@@ -1,7 +1,7 @@
 name: flashlink
 description: Offline-first direct file sharing. Authenticated, resumable offline sharing for Android.
 publish_to: none
-version: 0.1.3+6
+version: 0.2.0+7
 environment:
   sdk: '^3.12.0'
   flutter: '>=3.44.0'

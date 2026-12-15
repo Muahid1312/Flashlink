@@ -31,7 +31,8 @@ class TransferRuntime private constructor(private val context: Context) {
     data class DestinationRequest(val generation: Int, val transferId: String?)
     private val destinationRequest = java.util.concurrent.atomic.AtomicReference<DestinationRequest?>(null)
     @Volatile var foreground = false
-    @Volatile var latest: Map<String,Any?> = mapOf("status" to "idle","ready" to false,"secure" to false)
+    @Volatile var latest: Map<String,Any?> = mapOf("status" to "idle","ready" to false,"secure" to false,"destinationChosen" to AutomaticDestination.supported,
+        "destinationLabel" to if(AutomaticDestination.supported) AutomaticDestination.LABEL else null)
         private set
     @Volatile private var session: TransferSession? = null
     @Volatile private var retired: TransferSession? = null
@@ -42,7 +43,8 @@ class TransferRuntime private constructor(private val context: Context) {
     @Volatile var service: TransferService? = null
     private data class DestinationBinding(val uri: String?)
     private val jobDestinations = ConcurrentHashMap<String,DestinationBinding>()
-    private var destination: String? = context.getSharedPreferences("flashlink-destination",0).getString("tree",null)
+    private var destination: String? = context.getSharedPreferences("flashlink-destination",0).getString("tree-v2",null)
+        ?: if(AutomaticDestination.supported) AutomaticDestination.ID else context.getSharedPreferences("flashlink-destination",0).getString("tree",null)
     private var peerName = "My FlashLink"
     @Volatile private var authenticatedPin: String? = null
     private var host: String? = null
@@ -67,7 +69,7 @@ class TransferRuntime private constructor(private val context: Context) {
         val binding = (value["id"] as? String)?.let { jobDestinations[it] }
         val destinationForView = if(binding != null) binding.uri else destination
         latest = value + mapOf("connectionLocalAddress" to route?.address,"connectionMethod" to connectionMethod,"connectionHost" to host,"connectionPort" to port,"connectionSessionId" to lease?.invitation?.id,"choosingDestination" to (destinationRequest.get() != null),"destinationChosen" to (destinationForView != null),
-            "destinationLabel" to destinationForView?.let { runCatching { android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(it)) }.getOrDefault("Selected SAF folder") })
+            "destinationLabel" to destinationForView?.let { if(it == AutomaticDestination.ID) AutomaticDestination.LABEL else runCatching { android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(it)) }.getOrDefault("Selected SAF folder") })
         val snapshot = latest
         main.post {
             listeners.forEach { runCatching { it(snapshot) } }
@@ -75,6 +77,21 @@ class TransferRuntime private constructor(private val context: Context) {
         }
     }
     fun pairing(): Map<String,Any?> = mapOf("fingerprint" to identity.fingerprint,"approvedPeer" to identity.peer)
+    fun useAutomaticDestination() {
+        check(AutomaticDestination.supported) { "Choose a folder on Android 9 or earlier" }
+        val request = beginDestinationSelection()
+        try {
+            val previous = destination
+            request.transferId?.let {
+                check(ledger.chooseDestination(it,AutomaticDestination.ID)) { "The request changed" }
+                jobDestinations[it] = DestinationBinding(AutomaticDestination.ID)
+            }
+            destination = AutomaticDestination.ID
+            if(request.transferId == null) (latest["id"] as? String)?.let { jobDestinations.remove(it) }
+            check(context.getSharedPreferences("flashlink-destination",0).edit().remove("tree-v2").commit())
+            if(previous != null && previous != AutomaticDestination.ID) ledger.releaseUnused(listOf(previous))
+        } finally { finishDestinationSelection(request) }
+    }
     fun beginDestinationSelection(): DestinationRequest {
         val state = latest
         val incoming = state["status"] == "waitingForApproval" && state["direction"] == "received" && state["secure"] == true
@@ -101,7 +118,7 @@ class TransferRuntime private constructor(private val context: Context) {
         }
         current()
         val previous = destination
-        val persisted = context.getSharedPreferences("flashlink-destination",0).edit().putString("tree",uri.toString()).commit()
+        val persisted = context.getSharedPreferences("flashlink-destination",0).edit().putString("tree-v2",uri.toString()).commit()
         destination = uri.toString()
         if(request.transferId == null) (latest["id"] as? String)?.let { jobDestinations.remove(it) }
         update(if(persisted) latest else latest + mapOf("message" to "Folder selected for this session, but the default could not be saved. Choose it again after restarting."))

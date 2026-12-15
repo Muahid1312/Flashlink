@@ -28,6 +28,7 @@ class TransferBridge(private val activity: Activity, messenger: BinaryMessenger,
                     "pairing" -> async(result) { runtime.pairing() }
                     "approvePairing" -> async(result) { check(runtime.latest["ready"] != true && runtime.latest["status"] !in TransferRuntime.ACTIVE); runtime.identity.approve(call.argument<String>("fingerprint") ?: ""); runtime.pairing() }
                     "forgetPairing" -> async(result) { check(runtime.latest["ready"] != true && runtime.latest["status"] !in TransferRuntime.ACTIVE); runtime.identity.forget(); runtime.pairing() }
+                    "automaticDestination" -> async(result) { runtime.useAutomaticDestination(); null }
                     "chooseDestination" -> {
                         check(folder == null) { "A folder picker is already open" }
                         val request = runtime.beginDestinationSelection()
