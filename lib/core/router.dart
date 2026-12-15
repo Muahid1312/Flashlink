@@ -6,6 +6,7 @@ import '../features/connection_widgets.dart';
 import '../features/transfer_widgets.dart';
 import '../features/settings_screen.dart';
 import '../features/diagnostics_screen.dart';
+import '../features/device_library_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(routes: [
@@ -15,6 +16,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/settings', builder: (context, state) => const SettingsScreen()),
     ]),
     GoRoute(path: '/nearby', builder: (context, state) => Scaffold(appBar: AppBar(title: const Text('Advanced connections')), body: const SafeArea(child: NearbyScreen()))),
+    GoRoute(path: '/library', builder: (context, state) => DeviceLibraryScreen(
+      initialCategory: state.uri.queryParameters['category'] ?? 'photos',
+      onDone: () => context.replace('/send'),
+    )),
     GoRoute(path: '/send', builder: (context, state) => const SendScreen()),
     GoRoute(path: '/receive', builder: (context, state) => const ReceiveScreen()),
     GoRoute(path: '/diagnostics', builder: (context, state) => const DiagnosticsScreen()),

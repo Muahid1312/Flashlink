@@ -6,7 +6,9 @@ import '../core/providers.dart';
 import '../services/android_bridge.dart';
 
 class DeviceLibraryScreen extends ConsumerStatefulWidget {
-  const DeviceLibraryScreen({super.key});
+  const DeviceLibraryScreen({super.key, this.initialCategory = 'photos', this.onDone});
+  final String initialCategory;
+  final VoidCallback? onDone;
   @override
   ConsumerState<DeviceLibraryScreen> createState() => _DeviceLibraryScreenState();
 }
@@ -28,6 +30,8 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final requested = categories.indexOf(widget.initialCategory);
+    tab = requested < 0 ? 0 : requested;
     Future.microtask(() => load());
   }
   @override
@@ -149,7 +153,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
         Padding(padding: const EdgeInsets.all(12), child: Row(children: [
           Expanded(child: Text('${selected.length} selected · ${formatBytes(bytes)}')),
           TextButton(onPressed: selected.isEmpty ? null : ref.read(selectionProvider.notifier).clear, child: const Text('Clear')),
-          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+          FilledButton(onPressed: widget.onDone ?? () => Navigator.pop(context), child: const Text('Done')),
         ])),
       ])),
     );

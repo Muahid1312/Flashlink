@@ -51,6 +51,9 @@ void main() {
     expect(find.text('FlashLink'), findsOneWidget);
     await tester.tap(find.text('SEND'));
     await tester.pumpAndSettle();
+    expect(find.text('Select files'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
     expect(find.text('Choose files'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Send selected files'), 300, scrollable: find.byType(Scrollable).last);
     final button = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Send selected files'));
