@@ -206,13 +206,21 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
         val preferences = context.getSharedPreferences("flashlink-destination",0)
         preferences.getString("tree-v2",null)?.let { references.add(it) }
         if(!AutomaticDestination.supported) preferences.getString("tree",null)?.let { references.add(it) }
+        context.getSharedPreferences("flashlink-library",0).getString("tree",null)?.let { references.add(it) }
         readableDatabase.rawQuery("SELECT sources,destination FROM resume_jobs WHERE deleted=0 AND status NOT IN ('completed','cancelled')",null).use { c ->
             while(c.moveToNext()) {
                 val source = JSONArray(c.getString(0) ?: "[]"); repeat(source.length()) { references.add(source.getString(it)) }
                 c.getString(1)?.let { references.add(it) }
             }
         }
-        candidates.distinct().filter { it !in references }.forEach { value ->
+        // A persisted tree grant also authorizes saved child document URIs.
+        val treeReferences = references.mapNotNull { value ->
+            runCatching {
+                val uri = Uri.parse(value)
+                if(DocumentsContract.isTreeUri(uri)) DocumentsContract.buildTreeDocumentUri(uri.authority!!,DocumentsContract.getTreeDocumentId(uri)).toString() else null
+            }.getOrNull()
+        }.toSet()
+        candidates.distinct().filter { it !in references && it !in treeReferences }.forEach { value ->
             val grant = context.contentResolver.persistedUriPermissions.firstOrNull { it.uri.toString() == value }
             if(grant != null) runCatching { context.contentResolver.releasePersistableUriPermission(grant.uri,
                 (if(grant.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or

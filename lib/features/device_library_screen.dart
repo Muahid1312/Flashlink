@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/format.dart';
 import '../core/providers.dart';
 import '../services/android_bridge.dart';
+import 'granted_folder_screen.dart';
 
 class DeviceLibraryScreen extends ConsumerStatefulWidget {
   const DeviceLibraryScreen({super.key, this.initialCategory = 'photos', this.onDone});
@@ -14,9 +15,9 @@ class DeviceLibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with WidgetsBindingObserver {
-  static const categories = ['photos','videos','music','apps','documents','other'];
-  static const labels = ['Photos','Videos','Music','Apps','Documents','Other'];
-  static const icons = [Icons.photo_library_outlined,Icons.video_library_outlined,Icons.music_note_outlined,Icons.apps,Icons.description_outlined,Icons.folder_outlined];
+  static const categories = ['photos','videos','music','apps','documents','other','received'];
+  static const labels = ['Photos','Videos','Music','Apps','Documents','Other','Received'];
+  static const icons = [Icons.photo_library_outlined,Icons.video_library_outlined,Icons.music_note_outlined,Icons.apps,Icons.description_outlined,Icons.folder_outlined,Icons.download_rounded];
   int tab = 0;
   int generation = 0;
   bool loading = true, more = false;
@@ -104,13 +105,15 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
         Padding(padding: const EdgeInsets.all(12), child: TextField(controller: searchController, onChanged: (value) => setState(() => search = value),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search loaded files', border: OutlineInputBorder()))),
         if (tab == 3) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Share standalone APKs of visible user-installed apps. Split APKs are excluded; app data is never shared.')),
-        if (tab >= 4) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
-          const Text('Android exposes accessible Downloads here. Other documents require explicit access.'),
+        if (tab == 4 || tab == 5) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
+          const Text('Browse downloads or grant a folder once to browse its contents inside FlashLink.'),
+          TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GrantedFolderScreen())), child: const Text('Browse granted folder')),
           TextButton(onPressed: () async {
             final message = await ref.read(selectionProvider.notifier).pick();
             if (context.mounted && message != null) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); }
           }, child: const Text('Browse other documents')),
         ])),
+        if (tab == 6) const Padding(padding: EdgeInsets.symmetric(horizontal: 16),child: Text('Files in Download/FlashLink. Select to share again.')),
         if (access == 'partial') TextButton(onPressed: requestAccess, child: const Text('Manage selected photos and videos')),
         Expanded(child: access == 'denied' && !loading ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Padding(padding: EdgeInsets.all(16), child: Text('Allow access to display this library. You choose what to share.', textAlign: TextAlign.center)),

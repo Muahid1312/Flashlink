@@ -41,7 +41,7 @@ internal object DeviceLibrary {
             .mapNotNull { it.activityInfo?.applicationInfo }.distinctBy { it.packageName }
             .filter { it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 }
     fun list(context: Context, category: String, offset: Int): Map<String,Any?> {
-        require(category in setOf("photos","videos","music","apps","documents","other"))
+        require(category in setOf("photos","videos","music","apps","documents","other","received"))
         require(offset in 0..100000)
         val state = access(context,category)
         if(state == "denied") return mapOf("access" to state,"items" to emptyList<Any>(),"more" to false)
@@ -69,8 +69,10 @@ internal object DeviceLibrary {
         val columns = arrayOf(android.provider.BaseColumns._ID,MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.SIZE,MediaStore.MediaColumns.MIME_TYPE)
         val items = mutableListOf<Map<String,Any?>>()
         var eligible = 0
-        val selection = if(Build.VERSION.SDK_INT >= 29) "${MediaStore.MediaColumns.IS_PENDING}=0" else null
-        context.contentResolver.query(collection,columns,selection,null,"${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${android.provider.BaseColumns._ID} DESC")?.use { cursor ->
+        val selection = if(Build.VERSION.SDK_INT >= 29) "${MediaStore.MediaColumns.IS_PENDING}=0" +
+            if(category == "received") " AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" else "" else null
+        val args = if(category == "received" && Build.VERSION.SDK_INT >= 29) arrayOf("Download/FlashLink/%") else null
+        context.contentResolver.query(collection,columns,selection,args,"${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${android.provider.BaseColumns._ID} DESC")?.use { cursor ->
             while(cursor.moveToNext()) {
                 val name = cursor.getString(1) ?: continue
                 val mime = cursor.getString(3) ?: "application/octet-stream"

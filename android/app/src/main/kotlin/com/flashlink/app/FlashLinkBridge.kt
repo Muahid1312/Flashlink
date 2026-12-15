@@ -20,6 +20,7 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var pendingPicker: MethodChannel.Result? = null
+    private var pendingLibraryFolder: MethodChannel.Result? = null
     private var permissionResult: MethodChannel.Result? = null
     private var permissionCategory: String? = null
     private var disposed = false
@@ -29,6 +30,23 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "pickFiles" -> pickFiles(result)
+            "listGrantedFolder" -> background(result) {
+                GrantedFolderLibrary.list(activity,call.argument<String>("uri"),call.argument<Int>("offset") ?: 0)
+            }
+            "chooseLibraryFolder" -> {
+                if(pendingLibraryFolder != null || pendingPicker != null) {
+                    result.error("PICKER_BUSY","A picker is already open",null); return
+                }
+                pendingLibraryFolder = result
+                try {
+                    activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    },LIBRARY_FOLDER)
+                } catch(e: Exception) {
+                    pendingLibraryFolder = null
+                    result.error("FOLDER_UNAVAILABLE","Could not open folder access request",null)
+                }
+            }
             "listLibrary" -> {
                 val category = call.argument<String>("category") ?: ""
                 val offset = call.argument<Int>("offset") ?: 0
@@ -84,7 +102,7 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
         result.success(DeviceLibrary.access(activity,category))
     }
     private fun pickFiles(result: MethodChannel.Result) {
-        if (pendingPicker != null) {
+        if (pendingPicker != null || pendingLibraryFolder != null) {
             result.error("PICKER_BUSY", "A file picker is already open", null)
             return
         }
@@ -108,6 +126,20 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if(requestCode == LIBRARY_FOLDER) {
+            val result = pendingLibraryFolder ?: return true
+            pendingLibraryFolder = null
+            if(resultCode != Activity.RESULT_OK) { result.success(false); return true }
+            try {
+                val uri = data?.data ?: error("No folder selected")
+                require(android.provider.DocumentsContract.isTreeUri(uri))
+                require(data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+                activity.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                check(activity.getSharedPreferences(GrantedFolderLibrary.PREFS,0).edit().putString(GrantedFolderLibrary.TREE,uri.toString()).commit())
+                result.success(true)
+            } catch(e: Exception) { result.error("FOLDER_ACCESS","Persistent read access was not granted",null) }
+            return true
+        }
         if (requestCode != PICK_FILES) return false
         val result = pendingPicker ?: return true
         if (resultCode != Activity.RESULT_OK) {
@@ -176,6 +208,8 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
         channel.setMethodCallHandler(null)
         pendingPicker?.error("ACTIVITY_CLOSED", "The activity closed during selection", null)
         pendingPicker = null
+        pendingLibraryFolder?.error("ACTIVITY_CLOSED","Activity closed during folder selection",null)
+        pendingLibraryFolder = null
         permissionResult?.error("ACTIVITY_CLOSED","Activity closed during permission request",null)
         permissionResult = null; permissionCategory = null
         worker.shutdownNow()
@@ -184,5 +218,6 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
     companion object {
         private const val PICK_FILES = 4101
         private const val LIBRARY_PERMISSION = 4105
+        private const val LIBRARY_FOLDER = 4106
     }
 }

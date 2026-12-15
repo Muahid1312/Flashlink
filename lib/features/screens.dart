@@ -66,6 +66,7 @@ class HomeScreen extends ConsumerWidget {
       })),
       const SizedBox(height: 20),
       StatusPill(label: ref.watch(transferProvider).secure ? 'Connected · encrypted' : ref.watch(localProvider).listening ? 'Receiver listening' : 'Not connected'),
+      TextButton.icon(onPressed: () => context.push('/library?category=received'),icon: const Icon(Icons.download_rounded),label: const Text('Browse received files')),
       SectionTitle('Recent transfers', trailing: TextButton(onPressed: () => context.go('/history'), child: const Text('View all'))),
       const HistoryContent(compact: true),
     ]);

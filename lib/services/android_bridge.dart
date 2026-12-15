@@ -32,6 +32,16 @@ class AndroidBridge {
     );
   }
 
+  Future<bool> chooseLibraryFolder() async => await _methods.invokeMethod<bool>('chooseLibraryFolder') ?? false;
+  Future<GrantedFolderPage> listGrantedFolder(String? uri, int offset) async {
+    final result = await _methods.invokeMapMethod<String,Object?>('listGrantedFolder', {'uri':uri,'offset':offset});
+    if (result == null) { throw StateError('Folder unavailable'); }
+    return GrantedFolderPage(granted: result['granted'] == true, more: result['more'] == true, entries: (result['items'] as List).map((row) {
+      final map = row as Map;
+      return GrantedFolderEntry(file: SharedFile(uri: map['uri'] as String,name: map['name'] as String,bytes: map['bytes'] as int?,mimeType: map['mimeType'] as String?), folder: map['folder'] == true);
+    }).toList());
+  }
+
   Future<String?> requestLibraryAccess(String category) => _methods.invokeMethod<String>('requestLibraryAccess', {'category': category});
   Future<Uint8List?> thumbnail(String uri) => _methods.invokeMethod<Uint8List>('libraryThumbnail', {'uri': uri});
 
@@ -52,4 +62,16 @@ class LibraryPage {
   final String access;
   final bool more;
   final List<LibraryEntry> entries;
+}
+
+class GrantedFolderEntry {
+  const GrantedFolderEntry({required this.file, required this.folder});
+  final SharedFile file;
+  final bool folder;
+}
+class GrantedFolderPage {
+  const GrantedFolderPage({required this.granted, required this.more, required this.entries});
+  final bool granted;
+  final bool more;
+  final List<GrantedFolderEntry> entries;
 }
