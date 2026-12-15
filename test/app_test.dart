@@ -207,6 +207,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('granted folder navigation selects a nested file without repeated picker', (tester) async {
+    final container = await launch(tester);
+    const channel = MethodChannel('app.flashlink/native.v1');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if(call.method == 'listLibrary') { return {'access':'full','more':false,'items':[]}; }
+      if(call.method == 'listGrantedFolder') {
+        final nested = (call.arguments as Map)['uri'] != null;
+        return {'granted':true,'more':false,'items':[
+          {'uri':nested ? 'content://documents/tree/folder/document/report' : 'content://documents/tree/folder/document/sub',
+           'name':nested ? 'report.pdf' : 'Reports','bytes':nested ? 100 : null,'folder':!nested,'mimeType':nested ? 'application/pdf' : 'vnd.android.document/directory'},
+        ]};
+      }
+      throw StateError('Unexpected native method');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    container.read(routerProvider).go('/library?category=documents');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Browse granted folder'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reports'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('report.pdf'));
+    await tester.pumpAndSettle();
+    expect(container.read(selectionProvider).asData!.value.single.name,'report.pdf');
+    expect(calls, isNot(contains('chooseLibraryFolder')));
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('automatic destination permits accepting without opening picker', (tester) async {
     final container = await launch(tester);
     final platform = container.read(transferPlatformProvider) as FakeTransferPlatform;

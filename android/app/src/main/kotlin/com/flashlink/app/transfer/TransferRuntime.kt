@@ -64,11 +64,14 @@ class TransferRuntime private constructor(private val context: Context) {
     private var route: LocalRoute? = null
     val connectionBusy: Boolean get() = session != null || latest["status"] in ACTIVE
 
-    init { work.execute { ledger.writableDatabase; ledger.releaseUnused(context.contentResolver.persistedUriPermissions.map { it.uri.toString() }) } }
+    init {
+        update(latest)
+        work.execute { ledger.writableDatabase; ledger.releaseUnused(context.contentResolver.persistedUriPermissions.map { it.uri.toString() }) }
+    }
     fun update(value: Map<String,Any?>) {
         val binding = (value["id"] as? String)?.let { jobDestinations[it] }
         val destinationForView = if(binding != null) binding.uri else destination
-        latest = value + mapOf("connectionLocalAddress" to route?.address,"connectionMethod" to connectionMethod,"connectionHost" to host,"connectionPort" to port,"connectionSessionId" to lease?.invitation?.id,"choosingDestination" to (destinationRequest.get() != null),"destinationChosen" to (destinationForView != null),
+        latest = value + mapOf("connectionLocalAddress" to route?.address,"connectionMethod" to connectionMethod,"connectionHost" to host,"connectionPort" to port,"connectionSessionId" to lease?.invitation?.id,"choosingDestination" to (destinationRequest.get() != null),"destinationChosen" to (destinationForView != null),"automaticDestinationSupported" to AutomaticDestination.supported,
             "destinationLabel" to destinationForView?.let { if(it == AutomaticDestination.ID) AutomaticDestination.LABEL else runCatching { android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(it)) }.getOrDefault("Selected SAF folder") })
         val snapshot = latest
         main.post {

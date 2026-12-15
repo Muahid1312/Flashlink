@@ -25,6 +25,8 @@ class TransferControls extends ConsumerWidget {
           Text(transfer.destinationChosen ? 'Save to ${transfer.data['destinationLabel'] ?? 'selected folder'}' : 'Choose a save folder on this Android version.'),
           TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('chooseDestination') : null,
             child: Text(transfer.choosingDestination ? 'Choosing folder…' : 'Choose destination folder')),
+          if (transfer.data['automaticDestinationSupported'] == true && transfer.data['destinationLabel'] != 'Download/FlashLink')
+            TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('automaticDestination') : null,child: const Text('Use FlashLink default folder')),
         ])),
         if (transfer.incoming) const IncomingFilesPanel(),
         if (transfer.data['id'] != null) TextButton(onPressed: () => context.push('/transfer'), child: const Text('View transfer progress')),
@@ -119,7 +121,7 @@ class IncomingFilesPanel extends ConsumerWidget {
           subtitle: Text('${formatBytes((item['size'] as num).toInt())} · ${item['mime']}')),
       TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('chooseDestination') : null,
         child: Text(transfer.choosingDestination ? 'Choosing folder…' : 'Choose destination folder')),
-      if (transfer.destinationChosen && transfer.data['destinationLabel'] != 'Download/FlashLink')
+      if (transfer.data['automaticDestinationSupported'] == true && transfer.data['destinationLabel'] != 'Download/FlashLink')
         TextButton(onPressed: transfer.canChooseDestination ? () => controller.command('automaticDestination') : null, child: const Text('Use FlashLink default folder')),
       const Text('No file bytes are accepted until you approve this exact request. Folder selection alone does not approve it.'),
       FilledButton(onPressed: transfer.secure && transfer.destinationChosen && !transfer.choosingDestination ? controller.accept : null, child: const Text('Accept files')),

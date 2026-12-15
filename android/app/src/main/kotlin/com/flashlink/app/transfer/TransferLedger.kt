@@ -180,7 +180,15 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
         check(saved.approved && saved.status in setOf("paused","interrupted","failed"))
         if(saved.outgoing) {
             check(saved.sources.size == saved.manifest.files.size)
-            saved.sources.forEach { context.contentResolver.openAssetFileDescriptor(Uri.parse(it),"r")?.use { } ?: error("Source missing") }
+            saved.sources.forEach { value ->
+                val uri = Uri.parse(value)
+                if(uri.authority == "${context.packageName}.apk-source" && uri.pathSegments.firstOrNull() == "bundle") {
+                    // History inspection must not regenerate a potentially large archive.
+                    context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.SIZE),null,null,null)?.use { cursor ->
+                        check(cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) > 0) { "APK set staging was reclaimed; select the application again" }
+                    } ?: error("Source missing")
+                } else context.contentResolver.openAssetFileDescriptor(uri,"r")?.use { } ?: error("Source missing")
+            }
         } else {
             check(saved.destination != null && (saved.destination == AutomaticDestination.ID && AutomaticDestination.supported ||
                 context.contentResolver.persistedUriPermissions.any { it.uri.toString() == saved.destination && it.isWritePermission }))
@@ -212,6 +220,10 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
                 val source = JSONArray(c.getString(0) ?: "[]"); repeat(source.length()) { references.add(source.getString(it)) }
                 c.getString(1)?.let { references.add(it) }
             }
+        }
+        // Keep access to completed received files in history after switching folders.
+        readableDatabase.rawQuery("SELECT destination FROM resume_jobs WHERE deleted=0 AND status='completed' AND direction='received' AND destination IS NOT NULL",null).use { c ->
+            while(c.moveToNext()) references.add(c.getString(0))
         }
         // A persisted tree grant also authorizes saved child document URIs.
         val treeReferences = references.mapNotNull { value ->

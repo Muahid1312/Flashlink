@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/format.dart';
 import '../core/providers.dart';
 import '../shared/widgets.dart';
+import '../services/transfer.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -73,6 +74,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         title: const Text('Connections & diagnostics'), subtitle: const Text('Optional Wi-Fi Direct, buffering and troubleshooting'),
         trailing: const Icon(Icons.chevron_right_rounded), onTap: () => context.push('/nearby'))),
       const SectionTitle('Storage'),
+      Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children:[
+        const Text('Receiving folder'),
+        Text(ref.watch(transferProvider).data['destinationLabel']?.toString() ?? 'Choose a writable folder'),
+        TextButton(onPressed: ref.watch(transferProvider).canChooseDestination ? () => ref.read(transferProvider.notifier).command('chooseDestination') : null,child: const Text('Choose destination folder')),
+        if(ref.watch(transferProvider).data['automaticDestinationSupported'] == true && ref.watch(transferProvider).data['destinationLabel'] != 'Download/FlashLink')
+          TextButton(onPressed: ref.watch(transferProvider).canChooseDestination ? () => ref.read(transferProvider.notifier).command('automaticDestination') : null,child: const Text('Use FlashLink default folder')),
+      ])),
       Panel(child: ref.watch(storageProvider).when(
         loading: () => const Text('Checking available storage…'),
         error: (error, stack) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

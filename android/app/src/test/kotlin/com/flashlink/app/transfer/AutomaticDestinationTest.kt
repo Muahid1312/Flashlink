@@ -7,6 +7,7 @@ class AutomaticDestinationTest {
         assertEquals("Videos",AutomaticDestination.category("movie.mp4","video/mp4"))
         assertEquals("Music",AutomaticDestination.category("song.mp3","audio/mpeg"))
         assertEquals("Apps",AutomaticDestination.category("app.apk","application/octet-stream"))
+        assertEquals("Apps",AutomaticDestination.category("app.apks","application/zip"))
         assertEquals("Documents",AutomaticDestination.category("report.pdf","application/pdf"))
         assertEquals("Others",AutomaticDestination.category("archive.zip","application/zip"))
     }
