@@ -20,6 +20,8 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var pendingPicker: MethodChannel.Result? = null
+    private var permissionResult: MethodChannel.Result? = null
+    private var permissionCategory: String? = null
     private var disposed = false
 
     init { channel.setMethodCallHandler(this) }
@@ -27,6 +29,23 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "pickFiles" -> pickFiles(result)
+            "listLibrary" -> {
+                val category = call.argument<String>("category") ?: ""
+                val offset = call.argument<Int>("offset") ?: 0
+                background(result) { DeviceLibrary.list(activity,category,offset) }
+            }
+            "libraryThumbnail" -> background(result) {
+                runCatching { DeviceLibrary.thumbnail(activity,call.argument<String>("uri") ?: "") }.getOrNull()
+            }
+            "requestLibraryAccess" -> {
+                val category = call.argument<String>("category") ?: ""
+                val permissions = DeviceLibrary.permissions(category)
+                if(permissions.isEmpty()) { result.success(DeviceLibrary.access(activity,category)); return }
+                if(permissionResult != null) { result.error("PERMISSION_BUSY","A permission request is open",null); return }
+                permissionResult = result; permissionCategory = category
+                try { activity.requestPermissions(permissions,LIBRARY_PERMISSION) }
+                catch(e: Exception) { permissionResult = null; permissionCategory = null; result.error("PERMISSION",e.message,null) }
+            }
             "storageInfo" -> {
                 try {
                     val stat = StatFs(activity.filesDir.absolutePath)
@@ -47,6 +66,23 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
         }
     }
 
+    private fun background(result: MethodChannel.Result, operation: ()->Any?) {
+        worker.execute {
+            try {
+                val value = operation()
+                main.post { if(!disposed) result.success(value) }
+            } catch(e: Exception) {
+                main.post { if(!disposed) result.error("LIBRARY_UNAVAILABLE","Could not access this library. Check permissions and retry.",null) }
+            }
+        }
+    }
+    fun onPermissionResult(requestCode: Int) {
+        if(requestCode != LIBRARY_PERMISSION) return
+        val result = permissionResult ?: return
+        val category = permissionCategory ?: ""
+        permissionResult = null; permissionCategory = null
+        result.success(DeviceLibrary.access(activity,category))
+    }
     private fun pickFiles(result: MethodChannel.Result) {
         if (pendingPicker != null) {
             result.error("PICKER_BUSY", "A file picker is already open", null)
@@ -140,10 +176,13 @@ class FlashLinkBridge(private val activity: Activity, messenger: BinaryMessenger
         channel.setMethodCallHandler(null)
         pendingPicker?.error("ACTIVITY_CLOSED", "The activity closed during selection", null)
         pendingPicker = null
+        permissionResult?.error("ACTIVITY_CLOSED","Activity closed during permission request",null)
+        permissionResult = null; permissionCategory = null
         worker.shutdownNow()
     }
 
     companion object {
         private const val PICK_FILES = 4101
+        private const val LIBRARY_PERMISSION = 4105
     }
 }

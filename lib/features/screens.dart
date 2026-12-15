@@ -12,6 +12,7 @@ import '../services/transfer.dart';
 import '../services/connection.dart';
 import '../services/local_network.dart';
 import 'local_connection_panel.dart';
+import 'device_library_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -87,17 +88,20 @@ class SendScreen extends ConsumerWidget {
     return Scaffold(appBar: AppBar(title: const Text('Send files')), body: SafeArea(child: PageBody(children: [
       Text('Choose. Connect. Send.', style: Theme.of(context).textTheme.headlineLarge),
       const SizedBox(height: 12),
-      Text('Select files securely with the Android file picker.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      Text('Select photos, videos, music, apps and documents in FlashLink.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 24),
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Icon(Icons.add_to_photos_outlined, size: 44, color: Neon.secondary),
         const SizedBox(height: 18),
-        FilledButton.icon(onPressed: selected.isLoading || ref.watch(transferProvider).active ? null : () async {
+        FilledButton.icon(onPressed: selected.isLoading || ref.watch(transferProvider).active ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DeviceLibraryScreen())),
+          icon: const Icon(Icons.grid_view_rounded), label: const Text('Browse device library')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: selected.isLoading || ref.watch(transferProvider).active ? null : () async {
           final error = await ref.read(selectionProvider.notifier).pick();
           if (context.mounted && error != null) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error))); }
         }, icon: const Icon(Icons.add_rounded), label: Text(selected.isLoading ? 'Opening picker…' : 'Choose files')),
         const SizedBox(height: 10),
-        const Text('Photos, videos, documents & more', textAlign: TextAlign.center),
+        const Text('Choose files opens the optional system document picker for files Android does not expose in the library.', textAlign: TextAlign.center),
       ])),
       SectionTitle('Selection', trailing: files.isEmpty ? null : TextButton(onPressed: ref.read(selectionProvider.notifier).clear, child: const Text('Clear'))),
       if (files.isEmpty) const EmptyPanel(icon: Icons.file_copy_outlined, title: 'Your selection starts here', message: 'Files you choose will appear here. Nothing is sent automatically.')

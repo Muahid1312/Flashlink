@@ -184,3 +184,6 @@ For Android ledger unit tests after Flutter dependencies are available, run `cd 
 
 ## Automatic receiving (v0.2)
 On Android 10+ new received files default to the public Download/FlashLink/{Images,Videos,Music,Apps,Documents,Others} folders, created as files arrive. Android MediaStore pending entries remain hidden until verified export completes. An optional SAF folder override remains available; older Android versions require a one-time SAF folder selection. Existing saved jobs retain their original destinations. No broad storage permission or automatic installation of APKs is required.
+
+## In-app file library
+Send → Browse device library displays photos, videos, audio, visible standalone user-installed APKs, and accessible Downloads documents. Select across categories, then Done and pair as before. Android grants media access only after a user action; Android 14+ partial photo access is respected. The existing picker remains an optional explicit fallback for arbitrary documents outside accessible Downloads. Split APKs and private app data are not shared. Package visibility uses only launcher queries, not QUERY_ALL_PACKAGES. Media access may be revoked after selection; source validation still checks the actual bytes before sending. No APK is automatically installed.

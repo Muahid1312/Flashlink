@@ -57,7 +57,8 @@ class FileSelectionController extends Notifier<AsyncValue<List<SharedFile>>> {
     state = const AsyncLoading();
     try {
       final files = await ref.read(androidBridgeProvider).pickFiles();
-      state = AsyncData(files ?? previous);
+      if (files == null) { state = AsyncData(previous); }
+      else { state = AsyncData({for (final file in [...previous, ...files]) file.uri: file}.values.take(128).toList()); }
       return null;
     } catch (_) {
       state = AsyncData(previous);
@@ -65,5 +66,17 @@ class FileSelectionController extends Notifier<AsyncValue<List<SharedFile>>> {
     }
   }
 
+  bool toggle(SharedFile file) {
+    if (state.isLoading) { return false; }
+    final current = [...?state.asData?.value];
+    if (current.any((item) => item.uri == file.uri)) {
+      current.removeWhere((item) => item.uri == file.uri);
+    } else {
+      if (current.length >= 128) { return false; }
+      current.add(file);
+    }
+    state = AsyncData(current);
+    return true;
+  }
   void clear() => state = const AsyncData([]);
 }

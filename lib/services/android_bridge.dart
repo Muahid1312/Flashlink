@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import '../domain/models.dart';
 
@@ -15,9 +16,40 @@ class AndroidBridge {
     }).toList();
   }
 
+  Future<LibraryPage> listLibrary(String category, int offset) async {
+    final result = await _methods.invokeMapMethod<String, Object?>('listLibrary', {'category': category, 'offset': offset});
+    if (result == null) { throw StateError('Library unavailable'); }
+    return LibraryPage(
+      access: result['access'] as String,
+      more: result['more'] == true,
+      entries: (result['items'] as List).map((item) {
+        final map = Map<Object?, Object?>.from(item as Map);
+        return LibraryEntry(
+          file: SharedFile(uri: map['uri'] as String, name: map['name'] as String, bytes: map['bytes'] as int?, mimeType: map['mimeType'] as String?),
+          label: map['label'] as String? ?? map['name'] as String,
+        );
+      }).toList(),
+    );
+  }
+
+  Future<String?> requestLibraryAccess(String category) => _methods.invokeMethod<String>('requestLibraryAccess', {'category': category});
+  Future<Uint8List?> thumbnail(String uri) => _methods.invokeMethod<Uint8List>('libraryThumbnail', {'uri': uri});
+
   Future<StorageInfo> storageInfo() async {
     final map = await _methods.invokeMapMethod<String, Object?>('storageInfo');
     if (map == null) { throw StateError('Storage information unavailable'); }
     return StorageInfo(available: map['available']! as int, total: map['total']! as int);
   }
+}
+
+class LibraryEntry {
+  const LibraryEntry({required this.file, required this.label});
+  final SharedFile file;
+  final String label;
+}
+class LibraryPage {
+  const LibraryPage({required this.access, required this.more, required this.entries});
+  final String access;
+  final bool more;
+  final List<LibraryEntry> entries;
 }
