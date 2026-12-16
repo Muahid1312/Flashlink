@@ -16,8 +16,8 @@ class AndroidBridge {
     }).toList();
   }
 
-  Future<LibraryPage> listLibrary(String category, int offset, {String search = ''}) async {
-    final result = await _methods.invokeMapMethod<String, Object?>('listLibrary', {'category': category, 'offset': offset, 'search': search});
+  Future<LibraryPage> listLibrary(String category, int offset, {String search = '', String sort = 'recent'}) async {
+    final result = await _methods.invokeMapMethod<String, Object?>('listLibrary', {'category': category, 'offset': offset, 'search': search, 'sort': sort});
     if (result == null) { throw StateError('Library unavailable'); }
     return LibraryPage(
       access: result['access'] as String,

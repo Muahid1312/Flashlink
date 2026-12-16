@@ -40,16 +40,23 @@ internal object DeviceLibrary {
         context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
             .mapNotNull { it.activityInfo?.applicationInfo }.distinctBy { it.packageName }
             .filter { it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 }
-    fun list(context: Context, category: String, offset: Int, search: String = ""): Map<String,Any?> {
+    fun list(context: Context, category: String, offset: Int, search: String = "", sort: String = "recent"): Map<String,Any?> {
         require(category in setOf("photos","videos","music","apps","documents","other","received"))
         require(offset in 0..100000)
+        require(sort in setOf("recent","name","size"))
         val needle = search.trim().take(120).lowercase(java.util.Locale.ROOT)
         fun matches(vararg values: String) = needle.isEmpty() || values.any { it.lowercase(java.util.Locale.ROOT).contains(needle) }
         val state = access(context,category)
         if(state == "denied") return mapOf("access" to state,"items" to emptyList<Any>(),"more" to false)
         if(category == "apps") {
             val pm = context.packageManager
-            val entries = visibleApps(context).sortedBy { it.loadLabel(pm).toString().lowercase(java.util.Locale.ROOT) }
+            val entries = visibleApps(context).let { apps ->
+                when(sort) {
+                    "size" -> apps.sortedByDescending { app -> (listOfNotNull(app.publicSourceDir ?: app.sourceDir) + (app.splitPublicSourceDirs ?: app.splitSourceDirs ?: emptyArray()).toList()).sumOf { java.io.File(it).length() } }
+                    "recent" -> apps.sortedByDescending { app -> runCatching { pm.getPackageInfo(app.packageName,0).lastUpdateTime }.getOrDefault(0L) }
+                    else -> apps.sortedBy { it.loadLabel(pm).toString().lowercase(java.util.Locale.ROOT) }
+                }
+            }
                 .mapNotNull { app ->
                     val label = app.loadLabel(pm).toString()
                     if(!matches(label,app.packageName)) return@mapNotNull null
@@ -79,7 +86,12 @@ internal object DeviceLibrary {
         val selection = if(Build.VERSION.SDK_INT >= 29) "${MediaStore.MediaColumns.IS_PENDING}=0" +
             if(category == "received") " AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" else "" else null
         val args = if(category == "received" && Build.VERSION.SDK_INT >= 29) arrayOf("Download/FlashLink/%") else null
-        context.contentResolver.query(collection,columns,selection,args,"${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${android.provider.BaseColumns._ID} DESC")?.use { cursor ->
+        val order = when(sort) {
+            "name" -> "${MediaStore.MediaColumns.DISPLAY_NAME} COLLATE NOCASE ASC"
+            "size" -> "${MediaStore.MediaColumns.SIZE} DESC"
+            else -> "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+        }
+        context.contentResolver.query(collection,columns,selection,args,"$order, ${android.provider.BaseColumns._ID} DESC")?.use { cursor ->
             while(cursor.moveToNext()) {
                 val name = cursor.getString(1) ?: continue
                 if(!matches(name)) continue

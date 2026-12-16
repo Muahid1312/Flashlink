@@ -22,7 +22,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
   int tab = 0;
   int generation = 0;
   bool loading = true, more = false;
-  String access = 'full', search = '';
+  String access = 'full', search = '', sort = 'recent';
   String? error;
   final entries = <LibraryEntry>[];
   final thumbnails = <String, Future<Uint8List?>>{};
@@ -60,7 +60,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
     final category = categories[tab];
     setState(() { loading = true; error = null; if (!append) { entries.clear(); thumbnails.clear(); more = false; } });
     try {
-      final page = await ref.read(androidBridgeProvider).listLibrary(category, entries.length, search: search).timeout(const Duration(seconds: 15));
+      final page = await ref.read(androidBridgeProvider).listLibrary(category, entries.length, search: search, sort: sort).timeout(const Duration(seconds: 15));
       if (!mounted || token != generation) { return; }
       setState(() { access = page.access; entries.addAll(page.entries); more = page.more; loading = false; });
     } catch (_) {
@@ -102,6 +102,8 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
     final selectedUris = selected.map((item) => item.uri).toSet();
     final bytes = selected.fold<int>(0, (sum, file) => sum + (file.bytes ?? 0));
     final visible = entries;
+    final allLoadedSelected = visible.isNotEmpty && visible.every((item) => selectedUris.contains(item.file.uri));
+    final unknown = selected.any((file) => file.bytes == null);
     final visual = tab == 0 || tab == 1;
     return Scaffold(
       appBar: AppBar(title: const Text('Select files'), actions: [
@@ -116,6 +118,23 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
         ])),
         Padding(padding: const EdgeInsets.all(12), child: TextField(controller: searchController, onChanged: searchChanged, maxLength: 120,
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search this category', counterText: '', border: OutlineInputBorder()))),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
+          Expanded(child: Text(loading ? 'Loading…' : '${entries.length}${more ? '+' : ''} files', style: Theme.of(context).textTheme.labelMedium)),
+          TextButton(onPressed: loading || selected.isNotEmpty && ref.watch(selectionProvider).isLoading || entries.isEmpty ? null : () {
+            final controller = ref.read(selectionProvider.notifier);
+            if (allLoadedSelected) { controller.removeMany(visible.map((item) => item.file)); }
+            else if (!controller.addMany(visible.map((item) => item.file))) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Up to 128 files per batch; selection limit reached.')));
+            }
+          }, child: Text(allLoadedSelected ? 'Deselect loaded' : 'Select loaded')),
+          PopupMenuButton<String>(tooltip: 'Sort files', icon: const Icon(Icons.sort_rounded), initialValue: sort,
+            onSelected: (value) { if (value != sort) { setState(() => sort = value); load(); } },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value:'recent', child: Text('Most recent')),
+              PopupMenuItem(value:'name', child: Text('Name A–Z')),
+              PopupMenuItem(value:'size', child: Text('Largest first')),
+            ]),
+        ])),
         if (tab == 3) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Share standalone APKs or complete .apks archives (up to 1 GB). Split archives need a compatible installer; private app data is never shared.')),
         if (tab == 4 || tab == 5) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
           const Text('Browse downloads or grant a folder once to browse its contents inside FlashLink.'),
@@ -165,11 +184,15 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
             },
           ),
         )),
-        Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-          Expanded(child: Text('${selected.length} selected · ${formatBytes(bytes)}')),
-          TextButton(onPressed: selected.isEmpty ? null : ref.read(selectionProvider.notifier).clear, child: const Text('Clear')),
-          FilledButton(onPressed: widget.onDone ?? () => Navigator.pop(context), child: const Text('Done')),
-        ])),
+        Material(elevation: 4, color: Theme.of(context).colorScheme.surface, child: Padding(
+          padding: const EdgeInsets.fromLTRB(16,10,16,12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(child: Text('${selected.length} selected · ${formatBytes(bytes)}${unknown ? ' + unknown' : ''}', style: Theme.of(context).textTheme.titleSmall)),
+              TextButton(onPressed: selected.isEmpty ? null : ref.read(selectionProvider.notifier).clear, child: const Text('Clear')),
+            ]),
+            FilledButton.icon(onPressed: widget.onDone ?? () => Navigator.pop(context),icon: const Icon(Icons.arrow_forward_rounded), label: const Text('Done')),
+          ]),
+        )),
       ])),
     );
   }

@@ -78,5 +78,18 @@ class FileSelectionController extends Notifier<AsyncValue<List<SharedFile>>> {
     state = AsyncData(current);
     return true;
   }
+  bool addMany(Iterable<SharedFile> files) {
+    if (state.isLoading) { return false; }
+    final current = {for (final file in state.asData?.value ?? <SharedFile>[]) file.uri: file};
+    for (final file in files) { current.putIfAbsent(file.uri, () => file); }
+    final fits = current.length <= 128;
+    state = AsyncData(current.values.take(128).toList());
+    return fits;
+  }
+  void removeMany(Iterable<SharedFile> files) {
+    if (state.isLoading) { return; }
+    final uris = files.map((file) => file.uri).toSet();
+    state = AsyncData((state.asData?.value ?? <SharedFile>[]).where((file) => !uris.contains(file.uri)).toList());
+  }
   void clear() => state = const AsyncData([]);
 }
