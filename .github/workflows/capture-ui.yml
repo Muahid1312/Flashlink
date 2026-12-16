@@ -25,8 +25,14 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$sdk/sdkmanager" --licenses >/dev/null || true
           "$sdk/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          # sdkmanager installs adb but does not add it to this shell's PATH.
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          printf '%s\n' "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          adb version
+          adb start-server
           echo no | "$sdk/avdmanager" create avd --force --name flashlink-ui --package 'system-images;android-35;google_apis;x86_64'
-          "$ANDROID_HOME/emulator/emulator" -avd flashlink-ui -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd flashlink-ui -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 300 adb wait-for-device
           for n in $(seq 1 90); do
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
@@ -47,7 +53,8 @@ jobs:
           adb shell cmd uimode night yes
           adb shell am start -W -n com.flashlink.app.preview/com.flashlink.app.MainActivity
           sleep 5
-          adb shell dumpsys activity activities | grep -E 'ResumedActivity.*com.flashlink.app.preview'
+          adb shell dumpsys activity activities > "$RUNNER_TEMP/flashlink-activities.txt"
+          grep -Ei '(resumedactivity|topresumedactivity).*com.flashlink.app.preview' "$RUNNER_TEMP/flashlink-activities.txt"
           adb exec-out screencap -p > screenshots/home-dark.png
           adb shell cmd uimode night no
           sleep 3
@@ -69,6 +76,9 @@ jobs:
               raise SystemExit('Send control not found in actual app accessibility tree')
           PY
           sleep 3
+          adb shell uiautomator dump /sdcard/library.xml
+          adb pull /sdcard/library.xml "$RUNNER_TEMP/library.xml"
+          grep -q 'Select files' "$RUNNER_TEMP/library.xml"
           adb exec-out screencap -p > screenshots/file-library-dark.png
           printf '%s\n' 'Real emulator captures of verified FlashLink 2.0 RC1 preview' 'APK source run: 49587044291' 'APK source commit: 9bfeaa808fd58f53ee35026cd98f7afce832aa8d' 'Android API 35; fresh emulator without personal media' > screenshots/source.txt
       - name: Upload real UI screenshots
