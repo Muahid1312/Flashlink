@@ -56,6 +56,9 @@ class PerformanceTest {
         assertEquals(Wire.Header(Protocol.CHECKPOINT,1),reader.header())
         for(size in listOf(0,4,Protocol.MAX_DATA+1)) assertTrue(runCatching { wire.writeData(frame,size) }.isFailure)
     }
+    @Test(timeout = 180_000) fun negotiatesFastCheckpointsAndPreservesMixedVersionTransfers() {
+        RecoveryIntegration.compareCheckpointModes()
+    }
     @Test(timeout = 180_000) fun profilesReal100MBFileOverPinnedTlsWithEachBuffer() {
         RecoveryIntegration.profile()
     }

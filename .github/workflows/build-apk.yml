@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, 'feature/phase-1-easy-connect']
+    branches: [main, 'feature/phase-1-easy-connect', 'feature/flashlink-2.1-performance']
   pull_request:
     branches: [main]
   workflow_dispatch:

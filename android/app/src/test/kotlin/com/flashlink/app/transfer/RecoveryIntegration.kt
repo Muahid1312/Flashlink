@@ -75,7 +75,8 @@ object RecoveryIntegration {
         }
         override fun rollback() = root.deleteRecursively()
     }
-    private class Link(val manifest: Manifest, root: File, val resume: Boolean = false, tls: Pair<SSLContext,SSLContext>? = null, buffer: Int = 262144) : Closeable {
+    private class Link(val manifest: Manifest, root: File, val resume: Boolean = false, tls: Pair<SSLContext,SSLContext>? = null, buffer: Int = 262144,
+        senderFast: Boolean = false, receiverFast: Boolean = false) : Closeable {
         val sent = LinkedBlockingQueue<Map<String,Any?>>()
         val received = LinkedBlockingQueue<Map<String,Any?>>()
         val store = DiskStore(root,manifest)
@@ -92,9 +93,9 @@ object RecoveryIntegration {
                     SecureTransport.authenticate(client as SSLSocket); authenticated.get(20,TimeUnit.SECONDS)
                 } finally { executor.shutdownNow() }
             }
-            sender = TransferSession(client,"Sender",{error("not receiving")},{sent.offer(it)},{ok,_ -> if(ok) ready.countDown()},buffer)
+            sender = TransferSession(client,"Sender",{error("not receiving")},{sent.offer(it)},{ok,_ -> if(ok) ready.countDown()},buffer,fastCheckpoints=senderFast)
             receiver = TransferSession(accepted,"Receiver",{store},{received.offer(it)},{ok,_ -> if(ok) ready.countDown()},
-                bufferSize = buffer, canOffer = { !resume }, resumeStore = { request -> if(resume && request.encode().contentEquals(manifest.encode())) store else null })
+                bufferSize = buffer, canOffer = { !resume }, resumeStore = { request -> if(resume && request.encode().contentEquals(manifest.encode())) store else null },fastCheckpoints=receiverFast)
             sender.start(); receiver.start(); check(ready.await(5,TimeUnit.SECONDS))
         }
         override fun close() { sender.close(); receiver.close(); sender.awaitReleased(); receiver.awaitReleased() }
@@ -140,6 +141,42 @@ object RecoveryIntegration {
                     println("HOST DISK + PINNED TLS LOOPBACK ONLY bytes=$size buffer=$buffer run=${run+1} seconds=$seconds decimalMBps=${size/seconds/1e6} metrics=${sent["metrics"]}")
                 }
                 folder.deleteRecursively()
+            }
+        } finally { root.deleteRecursively() }
+    }
+    /** Same file, same TLS setup, both peer generations. No timing assertion. */
+    fun compareCheckpointModes() {
+        val root = Files.createTempDirectory("flashlink-checkpoint-modes-").toFile()
+        try {
+            val source = File(root,"source.bin")
+            val size = 32L*1024*1024
+            FileOutputStream(source).use { out ->
+                val block = ByteArray(262144) { (it%239).toByte() }
+                repeat((size/block.size).toInt()) { out.write(block) }
+                out.fd.sync()
+            }
+            val digest = source.inputStream().use { FileValidation.hash(it,size).first }
+            val a = keys(root,"compare-a"); val b = keys(root,"compare-b")
+            val tls = SecureTransport.context(a.first,SecureTransport.fingerprint(b.second)) to SecureTransport.context(b.first,SecureTransport.fingerprint(a.second))
+            for((index,mode) in listOf(false to false,true to false,false to true,true to true).withIndex()) {
+                val expected = if(mode.first && mode.second) Protocol.FAST_CHECKPOINT_BYTES else Protocol.CHECKPOINT_BYTES
+                val meta = FileMeta(Protocol.id(),"source.bin",size,"application/octet-stream",digest)
+                val manifest = Manifest(Protocol.id(),listOf(meta))
+                val folder = File(root,"mode-$index").apply { mkdirs() }
+                Link(manifest,folder,tls=tls,senderFast=mode.first,receiverFast=mode.second).use { link ->
+                    link.sender.send(manifest,listOf(Source(meta) { source.inputStream() }))
+                    waitFor(link.received) { it["status"] == "waitingForApproval" }
+                    val start = System.nanoTime()
+                    link.receiver.accept()
+                    val sent = waitFor(link.sent) { it["status"] == "completed" }
+                    val received = waitFor(link.received) { it["status"] == "completed" }
+                    val elapsed = (System.nanoTime()-start)/1e9
+                    check(sent["checkpointIntervalBytes"] == expected && received["checkpointIntervalBytes"] == expected)
+                    check(sent["checkpointCount"] == size/expected && received["checkpointCount"] == size/expected)
+                    check(link.store.chunks(meta).size.toLong() == size/expected)
+                    check(File(folder,meta.id).inputStream().use { FileValidation.hash(it,size).first }.contentEquals(digest))
+                    println("CHECKPOINT COMPARISON HOST TLS ONLY senderFast=${mode.first} receiverFast=${mode.second} interval=$expected count=${sent["checkpointCount"]} seconds=$elapsed decimalMBps=${size/elapsed/1e6}")
+                }
             }
         } finally { root.deleteRecursively() }
     }
