@@ -47,7 +47,7 @@ class HomeScreen extends ConsumerWidget {
           primary: true, onTap: () => context.push('/library'))),
         const SizedBox(width: 12),
         Expanded(child: _ActionCard(title: 'RECEIVE', subtitle: 'Find senders', icon: Icons.south_west_rounded,
-          onTap: () => context.push('/receive'))),
+          onTap: () => context.push('/receive?start=1'))),
       ]),
       SectionTitle('Browse files'),
       Panel(padding: const EdgeInsets.all(12), child: LayoutBuilder(builder: (context, constraints) {
@@ -162,7 +162,8 @@ class SendScreen extends ConsumerWidget {
 }
 
 class ReceiveScreen extends ConsumerWidget {
-  const ReceiveScreen({super.key});
+  const ReceiveScreen({super.key,this.autoStart = false});
+  final bool autoStart;
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
     appBar: AppBar(title: const Text('Receive files')),
@@ -174,7 +175,7 @@ class ReceiveScreen extends ConsumerWidget {
       Text(ref.watch(settingsProvider).deviceName, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
       if (ref.watch(effectiveConnectionMethodProvider) == ConnectionMethod.localWifi) ...[
-        const LocalConnectionPanel(receiving: true),
+        LocalConnectionPanel(receiving: true, autoHost:autoStart),
         const SizedBox(height: 16),
         const TransferControls(receiving: true),
       ] else ...[

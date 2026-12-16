@@ -10,10 +10,11 @@ import 'connection_widgets.dart';
 import 'qr_scanner_screen.dart';
 
 class LocalConnectionPanel extends ConsumerStatefulWidget {
-  const LocalConnectionPanel({super.key, this.receiving = false, this.advanced = false, this.autoDiscover = false});
+  const LocalConnectionPanel({super.key, this.receiving = false, this.advanced = false, this.autoDiscover = false,this.autoHost = false});
   final bool receiving;
   final bool advanced;
   final bool autoDiscover;
+  final bool autoHost;
   @override
   ConsumerState<LocalConnectionPanel> createState() => _LocalConnectionPanelState();
 }
@@ -22,6 +23,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
   String? _address;
   bool _pending = false;
   bool _autoDiscoveryRequested = false;
+  bool _autoHostRequested = false;
   String? _error;
   String? _operation;
   Future<void> _run(String method, String label, [Map<String, Object?>? args]) async {
@@ -32,6 +34,11 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
     } finally {
       if (mounted) { setState(() { _pending = false; _operation = null; }); }
     }
+  }
+  Future<void> _startReceiver() async {
+    _autoHostRequested = true;
+    final settings = ref.read(settingsProvider);
+    await _run('startHost','Starting receiver…',{'name':settings.deviceName,'address':_address,'bufferSize':settings.transferBufferBytes});
   }
   @override
   void dispose() { _link.dispose(); super.dispose(); }
@@ -77,6 +84,15 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
     final receiving = widget.receiving || widget.advanced;
     final sending = !widget.receiving || widget.advanced;
     final addresses = local.addresses.map((e) => e['address'] as String).toList();
+    if(widget.autoHost && widget.receiving && !widget.advanced && local.available && !local.listening && !blocked && !_autoHostRequested) {
+      _autoHostRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if(!mounted || ModalRoute.of(context)?.isCurrent != true) { return; }
+        final current = ref.read(localProvider);
+        final session = ref.read(transferProvider);
+        if(current.available && !current.listening && !session.active && !session.ready && !_pending) { _startReceiver(); }
+      });
+    }
     if (widget.autoDiscover && !widget.advanced && !widget.receiving && local.available && !blocked && !_autoDiscoveryRequested) {
       _autoDiscoveryRequested = true;
       if (!local.discovering && local.peers.isEmpty) {
@@ -97,7 +113,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
           icon: transfer.secure ? Icons.verified_user_outlined : Icons.wifi_rounded)),
         const SizedBox(height: 12),
         if (!transfer.secure && !transfer.active) ...[
-          const Text('Use the same Wi-Fi, or enable a hotspot on one phone and join it from the other. No internet needed.'),
+          const Text('Use the same Wi-Fi or join the receiver’s hotspot. No internet needed. For large files, prefer 5 GHz when both phones support it and are nearby.'),
           Wrap(spacing: 8, children: [
             TextButton(onPressed: () => controller.command('openWifiSettings'), child: const Text('Wi-Fi settings')),
             TextButton(onPressed: () => controller.command('openHotspotSettings'), child: const Text('Hotspot settings')),
@@ -128,8 +144,7 @@ class _LocalConnectionPanelState extends ConsumerState<LocalConnectionPanel> {
           onChanged: blocked ? null : (value) => setState(() => _address = value)),
         if (receiving && !transfer.secure) ...[
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: blocked ? null : () => _run('startHost', 'Starting receiver…', {
-            'name': ref.read(settingsProvider).deviceName, 'address': _address, 'bufferSize': ref.read(settingsProvider).transferBufferBytes}),
+          FilledButton.icon(onPressed: blocked ? null : _startReceiver,
             icon: const Icon(Icons.qr_code_rounded), label: const Text('Start receiving')),
         ],
         if (sending && !transfer.secure && !transfer.active) ...[

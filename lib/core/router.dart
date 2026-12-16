@@ -21,7 +21,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       onDone: () => context.replace('/send'),
     )),
     GoRoute(path: '/send', builder: (context, state) => const SendScreen()),
-    GoRoute(path: '/receive', builder: (context, state) => const ReceiveScreen()),
+    GoRoute(path: '/receive', builder: (context, state) => ReceiveScreen(autoStart:state.uri.queryParameters['start'] == '1')),
     GoRoute(path: '/diagnostics', builder: (context, state) => const DiagnosticsScreen()),
     GoRoute(path: '/transfer', builder: (context, state) => const TransferScreen()),
   ]);

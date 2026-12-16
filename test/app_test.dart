@@ -110,6 +110,21 @@ void main() {
     expect(find.text('Kitchen Pixel'), findsOneWidget);
   });
 
+  testWidgets('home Receive starts one bounded local invitation when Wi-Fi is available', (tester) async {
+    final container = await launch(tester);
+    final local = container.read(localPlatformProvider) as FakeLocalPlatform;
+    local.emit({'revision':1,'available':true});
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RECEIVE'));
+    await tester.pumpAndSettle();
+    expect(local.calls.where((call) => call == 'startHost'),hasLength(1));
+    local.emit({'revision':2,'available':true});
+    await tester.pumpAndSettle();
+    expect(local.calls.where((call) => call == 'startHost'),hasLength(1));
+    expect(container.read(transferProvider).secure,isFalse);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('receiver needs no Wi-Fi Direct permission; optional Direct stays in advanced', (tester) async {
     final container = await launch(tester);
     container.read(routerProvider).go('/receive');

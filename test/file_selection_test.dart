@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flashlink/core/providers.dart';
+import 'package:flashlink/domain/models.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -28,6 +29,18 @@ void main() {
     expect(container.read(selectionProvider).requireValue.length, 1);
     controller.clear();
     expect(container.read(selectionProvider).requireValue, isEmpty);
+  });
+
+  test('batch selection deduplicates and never exceeds the protocol limit', () {
+    final controller = container.read(selectionProvider.notifier);
+    final files = List.generate(130,(i) => SharedFile(uri:'content://documents/$i',name:'file-$i'));
+    expect(controller.addMany(files.take(64)),isTrue);
+    expect(controller.addMany(files),isFalse);
+    expect(container.read(selectionProvider).requireValue.length,128);
+    controller.removeMany(files.take(10));
+    expect(container.read(selectionProvider).requireValue.length,118);
+    expect(controller.addMany([files[10],files[11]]),isTrue);
+    expect(container.read(selectionProvider).requireValue.length,118);
   });
 
   test('platform errors are surfaced and do not invent selected files', () async {
