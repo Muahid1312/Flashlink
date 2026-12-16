@@ -190,3 +190,6 @@ Send opens the in-app file library directly. Browse photos, videos, audio, visib
 
 ### Native CI reliability
 Robolectric 4.17 API 28 runtime and API 36/37 framework jars are pinned and pre-resolved by Gradle in a separate `prepareRobolectricSdk` task, using the standard Maven Central dependency cache. Test JVMs load those local jars rather than using the runtime SDK downloader. Dependency failures stop the build, and failed native test reports are retained. All existing tests and the APK publication gate remain mandatory.
+
+## FlashLink 3.0 release candidate
+3.0 RC1 extends the verified 2.0 candidate with a new blue/teal design, direct category library, bulk selection of loaded files, category-wide search and sorting, history filters, one-tap receiving on an available local network, selectable streaming presets, larger source and export blocks, and negotiated 16 MiB durable checkpoints. Old peers retain 4 MiB checkpoints. Larger intervals increase potential retransmission after unexpected disconnection. Full SHA-256, pinned mutual TLS, explicit receiver approval, verified staging and recovery remain intact. See [3.0 validation checklist](docs/FLASHLINK_3_0_VALIDATION.md). No phone speed parity or stable status is claimed before physical validation.

@@ -178,6 +178,30 @@ object RecoveryIntegration {
                     println("CHECKPOINT COMPARISON HOST TLS ONLY senderFast=${mode.first} receiverFast=${mode.second} interval=$expected count=${sent["checkpointCount"]} seconds=$elapsed decimalMBps=${size/elapsed/1e6}")
                 }
             }
+            // Exercise a real durable pause with the new interval, then resume
+            // through a mixed-version connection with the original 4 MiB limit.
+            val meta = FileMeta(Protocol.id(),"resume.bin",size,"application/octet-stream",digest)
+            val manifest = Manifest(Protocol.id(),listOf(meta))
+            val folder = File(root,"fast-resume").apply { mkdirs() }
+            Link(manifest,folder,tls=tls,buffer=65536,senderFast=true,receiverFast=true).use { link ->
+                link.sender.send(manifest,listOf(this.source(source,meta,true)))
+                waitFor(link.received) { it["status"] == "waitingForApproval" }
+                link.receiver.accept()
+                waitFor(link.sent) { (it["bytes"] as? Long ?: 0L) >= 4L*1024*1024 }
+                link.sender.pause()
+                waitFor(link.sent) { it["status"] == "paused" }
+                waitFor(link.received) { it["status"] == "paused" }
+            }
+            val point = DiskStore(folder,manifest).resumePoint()
+            check(point.offset in 1 until size)
+            Link(manifest,folder,resume=true,tls=tls,senderFast=true,receiverFast=false).use { link ->
+                link.sender.send(manifest,listOf(Source(meta) { source.inputStream() }),true)
+                val done = waitFor(link.sent) { it["status"] == "completed" }
+                waitFor(link.received) { it["status"] == "completed" }
+                check(done["checkpointIntervalBytes"] == Protocol.CHECKPOINT_BYTES)
+                check((done["metrics"] as Map<*,*>)["attemptBytes"] == size-point.offset)
+            }
+            check(File(folder,meta.id).inputStream().use { FileValidation.hash(it,size).first }.contentEquals(digest))
         } finally { root.deleteRecursively() }
     }
     @JvmStatic fun main(args: Array<String>) {
