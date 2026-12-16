@@ -65,7 +65,7 @@ class TransferSession(
     @Volatile private var lastIo = System.nanoTime()
     private var lastActivityHeartbeat = 0L
     @Volatile private var checkpointInterval = Protocol.CHECKPOINT_BYTES
-    private class Job(val manifest: Manifest, val outgoing: Boolean, val peer: String, val resuming: Boolean = false) {
+    private class Job(val manifest: Manifest, val outgoing: Boolean, val peer: String, val resuming: Boolean = false, val preparationSeconds: Double? = null) {
         val started = System.currentTimeMillis()
         val metrics = TransferMetrics()
         val diagnosticId = Protocol.id()
@@ -135,14 +135,14 @@ class TransferSession(
                 if(error is IOException) "interrupted" else "failed") }
         }
     }
-    fun send(manifest: Manifest, sources: List<Source>, resume: Boolean = false) {
+    fun send(manifest: Manifest, sources: List<Source>, resume: Boolean = false, preparationSeconds: Double? = null) {
         manifest.validate(); check(ready && !closed.get()) { "Open a TCP session first" }
         require(sources.map { it.meta } == manifest.files)
         synchronized(seen) {
             require(!seen.contains(manifest.id)) { "Transfer ID was already used" }
             require(seen.size < 128); seen.add(manifest.id)
         }
-        val job = Job(manifest, true, peer, resume).also { if(resume) it.phase = "preparing" }
+        val job = Job(manifest, true, peer, resume, preparationSeconds).also { if(resume) it.phase = "preparing" }
         check(active.compareAndSet(null, job)) { "Another transfer is active" }
         record(manifest,true); emit(job, true)
         try {
@@ -450,7 +450,7 @@ class TransferSession(
                 "ended" to if(job.phase in listOf("completed","cancelled","failed","paused","interrupted")) System.currentTimeMillis() else null,
                 "verified" to (job.phase == "completed"),"message" to message,
                 "diagnosticId" to job.diagnosticId,"metrics" to job.metrics.sample(job.bytes,job.phase in listOf("completed","failed","cancelled","paused","interrupted")),
-                "bufferSize" to bufferSize,"checkpointIntervalBytes" to checkpointInterval,"checkpointCount" to job.checkpointCount,"socketSendBuffer" to socketSendBuffer,
+                "sourcePreparationSeconds" to job.preparationSeconds,"bufferSize" to bufferSize,"checkpointIntervalBytes" to checkpointInterval,"checkpointCount" to job.checkpointCount,"socketSendBuffer" to socketSendBuffer,
                 "socketReceiveBuffer" to socketReceiveBuffer) + job.meter.sample(job.bytes,job.manifest.total))
         }
     }

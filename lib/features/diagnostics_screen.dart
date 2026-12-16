@@ -72,6 +72,7 @@ class _Sample extends StatelessWidget {
     Text('Source read: ${speed('readBps')} · staging write: ${speed('writeBps')}'),
     Text('Streamed this attempt: ${formatBytes((sample['attemptBytes'] as num?)?.toInt() ?? 0)}'),
     Text('Duration: ${seconds('durationSeconds')}'),
+    if(sample['sourcePreparationSeconds'] != null) Text('Before transfer · source preparation: ${seconds('sourcePreparationSeconds')}'),
     Text('Read / write time: ${seconds('readSeconds')} / ${seconds('writeSeconds')}'),
     Text('Socket payload I/O: ${seconds('socketIoSeconds')}'),
     Text('Streaming SHA-256: ${seconds('hashSeconds')}'),

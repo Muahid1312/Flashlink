@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** Bounded source scanning before an immutable manifest is offered. The owner closes it off the UI thread. */
-class SourcePreparation(private val bufferSize: Int = 262144) : Closeable {
+class SourcePreparation(private val bufferSize: Int = 1048576) : Closeable {
     private val cancelled = AtomicBoolean(false)
     private val scratch by lazy { ByteArray(bufferSize) }
     private val current = AtomicReference<InputStream?>(null)

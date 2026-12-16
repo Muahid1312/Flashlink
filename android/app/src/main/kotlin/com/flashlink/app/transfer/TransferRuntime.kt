@@ -366,11 +366,12 @@ class TransferRuntime private constructor(private val context: Context) {
         val current = session ?: error("Session closed")
         check(latest["ready"] == true && latest["secure"] == true && latest["status"] !in ACTIVE && preparing.compareAndSet(false,true)) { "Open an idle authenticated session first" }
         val token = generation
-        val task = Preparation(SourcePreparation(bufferSize),CancellationSignal())
+        val task = Preparation(SourcePreparation(maxOf(bufferSize,Protocol.REQUESTED_SOCKET_BUFFER)),CancellationSignal())
         if(!preparation.compareAndSet(null,task)) { preparing.set(false); error("The previous source is still closing") }
         update(mapOf("status" to "preparing","ready" to true,"secure" to true,"peer" to latest["peer"],"authenticatedPeerFingerprint" to authenticatedPin,"message" to "Calculating immutable source identities…"))
         work.execute {
             try {
+                val preparationStarted = System.nanoTime()
                 var preparedBytes = 0L
                 val sources = uris.mapIndexed { index, value ->
                     source(value,token,task) { name, bytes ->
@@ -381,7 +382,7 @@ class TransferRuntime private constructor(private val context: Context) {
                 val manifest = Manifest(Protocol.id(),sources.map { it.meta })
                 ledger.create(manifest,authenticatedPin ?: error("No authenticated peer"),true,uris)
                 if(token != generation) { ledger.cancelSaved(manifest.id,false); error("Preparation cancelled") }
-                current.send(manifest,sources)
+                current.send(manifest,sources,preparationSeconds=(System.nanoTime()-preparationStarted)/1e9)
             } catch(e:Exception) { if(token == generation) update(latest + mapOf("status" to "failed","message" to e.message)) }
             finally { preparation.compareAndSet(task,null); runCatching { task.scan.close() }; preparing.set(false) }
         }

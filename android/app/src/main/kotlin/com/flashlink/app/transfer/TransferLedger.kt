@@ -54,7 +54,7 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
         for(key in listOf("attemptBytes","durationSeconds","applicationBps","peakSampleBps","readBps","writeBps","readSeconds","writeSeconds","socketIoSeconds","hashSeconds","checkpointSeconds","verificationSeconds","exportSeconds")) {
             (metrics[key] as? Number)?.let { if(it.toDouble().isFinite() && it.toDouble() >= 0) sample.put(key,it) }
         }
-        for(key in listOf("total","fileCount","bufferSize","socketSendBuffer","socketReceiveBuffer","checkpointIntervalBytes","checkpointCount")) (event[key] as? Number)?.let { sample.put(key,it) }
+        for(key in listOf("total","fileCount","bufferSize","socketSendBuffer","socketReceiveBuffer","checkpointIntervalBytes","checkpointCount","sourcePreparationSeconds")) (event[key] as? Number)?.let { sample.put(key,it) }
         sample.put("connectionMethod",if(method == "localWifi") "localWifi" else "wifiDirect")
         sample.put("direction",if(event["direction"] == "sent") "sent" else "received")
         sample.put("status",event["status"]); sample.put("resumed",event["resuming"] == true)
@@ -344,7 +344,9 @@ class PrivateReceiveStore(private val ledger: TransferLedger, private val saved:
         val destination = saved.destination ?: error("Destination is missing")
         val automatic = destination == AutomaticDestination.ID
         val parent = if(automatic) null else Uri.parse(destination).let { DocumentsContract.buildDocumentUriUsingTree(it,DocumentsContract.getTreeDocumentId(it)) }
-        val buffer = ByteArray(262144)
+        // Larger sequential copy blocks reduce provider I/O calls while retaining
+        // private staging and complete SHA-256 verification.
+        val buffer = ByteArray(Protocol.REQUESTED_SOCKET_BUFFER)
         for(file in manifest.files) {
             check(!cancelled.get()) { "Export cancelled" }
             // Persist newly-created URIs before copying, so interruption can safely clean or retry export.
