@@ -120,7 +120,7 @@ class _DeviceLibraryScreenState extends ConsumerState<DeviceLibraryScreen> with 
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search this category', counterText: '', border: OutlineInputBorder()))),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
           Expanded(child: Text(loading ? 'Loading…' : '${entries.length}${more ? '+' : ''} files', style: Theme.of(context).textTheme.labelMedium)),
-          TextButton(onPressed: loading || selected.isNotEmpty && ref.watch(selectionProvider).isLoading || entries.isEmpty ? null : () {
+          TextButton(onPressed: loading || ref.watch(selectionProvider).isLoading || entries.isEmpty ? null : () {
             final controller = ref.read(selectionProvider.notifier);
             if (allLoadedSelected) { controller.removeMany(visible.map((item) => item.file)); }
             else if (!controller.addMany(visible.map((item) => item.file))) {

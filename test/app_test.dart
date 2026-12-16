@@ -221,6 +221,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('library bulk selection and sorting operate without the system picker', (tester) async {
+    final container = await launch(tester);
+    const channel = MethodChannel('app.flashlink/native.v1');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final sorts = <String>[];
+    messenger.setMockMethodCallHandler(channel,(call) async {
+      if(call.method == 'libraryThumbnail') { return null; }
+      if(call.method == 'listLibrary') {
+        sorts.add((call.arguments as Map)['sort'] as String);
+        return {'access':'full','more':false,'items':[
+          {'uri':'content://media/image/1','name':'one.jpg','bytes':100,'mimeType':'image/jpeg'},
+          {'uri':'content://media/image/2','name':'two.jpg','bytes':200,'mimeType':'image/jpeg'},
+        ]};
+      }
+      throw StateError('Unexpected native picker call');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel,null));
+    container.read(routerProvider).go('/library');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select loaded'));
+    await tester.pumpAndSettle();
+    expect(container.read(selectionProvider).asData!.value.length,2);
+    await tester.tap(find.text('Deselect loaded'));
+    await tester.pumpAndSettle();
+    expect(container.read(selectionProvider).asData!.value,isEmpty);
+    await tester.tap(find.byTooltip('Sort files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Largest first'));
+    await tester.pumpAndSettle();
+    expect(sorts,contains('size'));
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('library errors show a retry action that reloads the native catalog', (tester) async {
     final container = await launch(tester);
     const channel = MethodChannel('app.flashlink/native.v1');

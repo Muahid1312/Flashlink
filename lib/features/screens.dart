@@ -19,20 +19,29 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final transfer = ref.watch(transferProvider);
     return PageBody(children: [
       Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Row(children: [
         Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Neon.primary, Color(0xFFAB84FF)]), borderRadius: BorderRadius.circular(14)),
+          gradient: const LinearGradient(colors: [Neon.primary, Color(0xFF00AFAE)]), borderRadius: BorderRadius.circular(14)),
           child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 26)),
         const SizedBox(width: 12),
         Expanded(child: Text('FlashLink', style: theme.textTheme.titleLarge)),
-        const Tooltip(message: 'Offline direct file sharing', child: Icon(Icons.offline_bolt_outlined, color: Neon.secondary)),
+        IconButton(tooltip: 'Performance diagnostics',onPressed: () => context.push('/diagnostics'),icon: const Icon(Icons.speed_rounded)),
       ])),
       const SizedBox(height: 12),
-      Text('Share directly.', style: theme.textTheme.headlineMedium),
+      Text('Share anything.', style: theme.textTheme.headlineMedium),
       const SizedBox(height: 6),
       Text('Offline sharing · no internet needed', style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
       const SizedBox(height: 20),
+      if(transfer.active || transfer.incoming) ...[
+        Panel(child: InkWell(onTap: () => context.push('/transfer'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,children:[
+          Row(children:[const Icon(Icons.swap_vert_rounded),const SizedBox(width:8),Expanded(child:Text(transfer.label,style:theme.textTheme.titleMedium)),const Icon(Icons.chevron_right)]),
+          const SizedBox(height:8),LinearProgressIndicator(value:transfer.total > 0 ? transfer.fraction : null),
+          const SizedBox(height:8),Text('${formatBytes(transfer.bytes)} / ${formatBytes(transfer.total)}'),
+        ]))),
+        const SizedBox(height:12),
+      ],
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: _ActionCard(title: 'SEND', subtitle: 'Select files', icon: Icons.north_east_rounded,
           primary: true, onTap: () => context.push('/library'))),
@@ -43,12 +52,12 @@ class HomeScreen extends ConsumerWidget {
       SectionTitle('Browse files'),
       Panel(padding: const EdgeInsets.all(12), child: LayoutBuilder(builder: (context, constraints) {
         const categories = [
-          ('Photos', 'photos', Icons.photo_library_outlined),
-          ('Videos', 'videos', Icons.video_library_outlined),
-          ('Apps', 'apps', Icons.apps_rounded),
-          ('Music', 'music', Icons.music_note_rounded),
-          ('Documents', 'documents', Icons.description_outlined),
-          ('Other', 'other', Icons.folder_outlined),
+          ('Photos', 'photos', Icons.photo_library_outlined, Color(0xFF168F70)),
+          ('Videos', 'videos', Icons.video_library_outlined, Color(0xFFD14671)),
+          ('Apps', 'apps', Icons.apps_rounded, Color(0xFF176AE5)),
+          ('Music', 'music', Icons.music_note_rounded, Color(0xFF8355D8)),
+          ('Documents', 'documents', Icons.description_outlined, Color(0xFFB86C16)),
+          ('Other', 'other', Icons.folder_outlined, Color(0xFF526B84)),
         ];
         final columns = constraints.maxWidth >= 440 ? 6 : 3;
         final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
@@ -57,7 +66,7 @@ class HomeScreen extends ConsumerWidget {
             borderRadius: BorderRadius.circular(12),
             onTap: () => context.push('/library?category=${category.$2}'),
             child: Padding(padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2), child: Column(children: [
-              Icon(category.$3, color: theme.colorScheme.primary, size: 28),
+              Container(width:48,height:48,decoration:BoxDecoration(color:category.$4.withValues(alpha:.13),borderRadius:BorderRadius.circular(14)),child:Icon(category.$3,color:category.$4,size:26)),
               const SizedBox(height: 6),
               Text(category.$1, textAlign: TextAlign.center, style: theme.textTheme.labelMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
             ])),
@@ -87,7 +96,7 @@ class _ActionCard extends StatelessWidget {
     return Material(color: Colors.transparent, child: Ink(
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(24),
         gradient: primary ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0xFF8868FF), Color(0xFF5F3DD1)]) : null,
+          colors: [Color(0xFF176AE5), Color(0xFF1259CE)]) : null,
         color: primary ? null : scheme.surface,
         border: Border.all(color: primary ? Colors.white.withValues(alpha: 0.16) : scheme.outlineVariant)),
       child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(24),
@@ -177,23 +186,37 @@ class ReceiveScreen extends ConsumerWidget {
   );
 }
 
-class HistoryScreen extends ConsumerWidget {
+class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PageBody(children: [
+  ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
+}
+class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+  String query = '';
+  String filter = 'all';
+  @override
+  Widget build(BuildContext context) => PageBody(children: [
     const SizedBox(height: 20), Text('Transfer history', style: Theme.of(context).textTheme.headlineLarge),
     const SizedBox(height: 10),
-    Text('Every connection leaves a story.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-    const SizedBox(height: 30),
+    Text('Manage sent, received and unfinished transfers.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+    const SizedBox(height: 16),
+    TextField(onChanged:(value) => setState(() => query = value),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search transfer history')),
+    const SizedBox(height:8),
+    Wrap(spacing:8,children:[
+      for(final entry in const [('all','All'),('sent','Sent'),('received','Received'),('unfinished','Unfinished')])
+        ChoiceChip(label:Text(entry.$2),selected:filter == entry.$1,onSelected:(_) => setState(() => filter = entry.$1)),
+    ]),
+    const SizedBox(height: 12),
     if(ref.watch(transferProvider).data['message'] != null) Text(ref.watch(transferProvider).data['message'].toString()),
-    const HistoryContent(),
+    HistoryContent(query:query,filter:filter),
     const PhaseNotice(message: 'Actual outcomes are stored only on this device. Resume uses validated checkpoints. Reconnect and authenticate the original peer before resuming from the sending phone.'),
   ]);
 }
 
 class HistoryContent extends ConsumerWidget {
-  const HistoryContent({super.key, this.compact = false});
+  const HistoryContent({super.key, this.compact = false,this.query = '',this.filter = 'all'});
   final bool compact;
+  final String query, filter;
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref.watch(historyProvider).when(
     loading: () => const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
@@ -203,7 +226,11 @@ class HistoryContent extends ConsumerWidget {
     ])),
     data: (records) {
       if (records.isEmpty) { return const EmptyPanel(icon: Icons.history_rounded, title: 'A fresh start', message: 'No transfers yet. Actual transfer outcomes will live here.'); }
-      final visible = compact ? records.take(3) : records;
+      final filtered = records.where((record) =>
+        (filter == 'all' || filter == record.direction || filter == 'unfinished' && record.status != 'completed' && record.status != 'cancelled') &&
+        record.fileName.toLowerCase().contains(query.trim().toLowerCase())).toList();
+      if(filtered.isEmpty) { return const EmptyPanel(icon:Icons.search_off,title:'No matching transfers',message:'Try another search or filter.'); }
+      final visible = compact ? filtered.take(3) : filtered;
       return Panel(child: Column(children: [for (final record in visible)
         ListTile(contentPadding: EdgeInsets.zero,
           leading: Icon(record.direction == 'sent' ? Icons.north_east_rounded : Icons.south_west_rounded),

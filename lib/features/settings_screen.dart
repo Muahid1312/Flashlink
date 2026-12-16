@@ -45,7 +45,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       Text('A few thoughtful details. All on your device.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SectionTitle('Appearance'),
       Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('FlashLink Neon', style: Theme.of(context).textTheme.titleMedium),
+        Text('FlashLink Ocean', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8), const Text('Choose your light.'), const SizedBox(height: 18),
         for (final mode in ThemeMode.values)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton.icon(
@@ -69,6 +69,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         subtitle: Text(settings.deviceName), trailing: const Icon(Icons.edit_outlined, size: 20),
         onTap: _saving ? null : _editName,
       )),
+      const SectionTitle('Transfer performance'),
+      Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text('Streaming buffer',style:Theme.of(context).textTheme.titleMedium),
+        const Text('Fast uses larger blocks; actual speed depends on both devices and the network. Change when disconnected.'),
+        const SizedBox(height:8),
+        for(final preset in const [(65536,'Low memory · 64 KiB'),(262144,'Balanced · 256 KiB'),(1048576,'Fast · 1 MiB')])
+          OutlinedButton.icon(onPressed:_saving || ref.watch(transferProvider).active || ref.watch(transferProvider).ready ? null : () => _save(() => ref.read(settingsProvider.notifier).setTransferBuffer(preset.$1)),
+            icon:Icon(settings.transferBufferBytes == preset.$1 ? Icons.check_circle : Icons.speed_outlined),
+            label:Text(preset.$2)),
+        TextButton(onPressed:() => context.push('/diagnostics'),child:const Text('Measure transfer speed')),
+      ])),
       const SectionTitle('Advanced'),
       Panel(child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.tune_rounded),
         title: const Text('Connections & diagnostics'), subtitle: const Text('Optional Wi-Fi Direct, buffering and troubleshooting'),
