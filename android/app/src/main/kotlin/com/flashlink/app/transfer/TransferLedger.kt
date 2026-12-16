@@ -54,7 +54,7 @@ class TransferLedger(val context: Context) : SQLiteOpenHelper(context,"flashlink
         for(key in listOf("attemptBytes","durationSeconds","applicationBps","peakSampleBps","readBps","writeBps","readSeconds","writeSeconds","socketIoSeconds","hashSeconds","checkpointSeconds","verificationSeconds","exportSeconds")) {
             (metrics[key] as? Number)?.let { if(it.toDouble().isFinite() && it.toDouble() >= 0) sample.put(key,it) }
         }
-        for(key in listOf("total","fileCount","bufferSize","socketSendBuffer","socketReceiveBuffer")) (event[key] as? Number)?.let { sample.put(key,it) }
+        for(key in listOf("total","fileCount","bufferSize","socketSendBuffer","socketReceiveBuffer","checkpointIntervalBytes","checkpointCount")) (event[key] as? Number)?.let { sample.put(key,it) }
         sample.put("connectionMethod",if(method == "localWifi") "localWifi" else "wifiDirect")
         sample.put("direction",if(event["direction"] == "sent") "sent" else "received")
         sample.put("status",event["status"]); sample.put("resumed",event["resuming"] == true)

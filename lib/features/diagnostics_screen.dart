@@ -76,6 +76,7 @@ class _Sample extends StatelessWidget {
     Text('Socket payload I/O: ${seconds('socketIoSeconds')}'),
     Text('Streaming SHA-256: ${seconds('hashSeconds')}'),
     Text('Durable checkpoints: ${seconds('checkpointSeconds')}'),
+    Text('Checkpoint interval: ${bytes('checkpointIntervalBytes')} · count: ${sample['checkpointCount'] ?? '—'}'),
     Text('Verification / resume validation: ${seconds('verificationSeconds')}'),
     Text('Verified destination saving: ${seconds('exportSeconds')}'),
     Text('Buffer: ${bytes('bufferSize')}'),

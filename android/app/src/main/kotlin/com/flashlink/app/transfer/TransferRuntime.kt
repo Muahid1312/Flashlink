@@ -184,6 +184,8 @@ class TransferRuntime private constructor(private val context: Context) {
                     server = listener; listener.reuseAddress = true
                     SecureTransport.configureListener(listener)
                     stage = "RECEIVER-LISTEN"
+                    // Request before bind/connect to negotiate TCP window scaling.
+                    runCatching { listener.receiveBufferSize = Protocol.REQUESTED_SOCKET_BUFFER }
                     listener.bind(InetSocketAddress(InetAddress.getByName(host),port),1)
                     if(token != generation) { listener.close(); return }
                     update(latest + mapOf("listenerReady" to true,"connectionStage" to stage,"message" to "Receiver listening. Select this phone or scan its QR; invitation expires in two minutes."))
@@ -193,6 +195,8 @@ class TransferRuntime private constructor(private val context: Context) {
                         listener.soTimeout = activeLease.remainingMillis().coerceAtLeast(1)
                         val candidate = listener.accept() as SSLSocket; connecting = candidate
                         candidate.tcpNoDelay = true; candidate.keepAlive = true
+                        runCatching { candidate.sendBufferSize = Protocol.REQUESTED_SOCKET_BUFFER }
+                        runCatching { candidate.receiveBufferSize = Protocol.REQUESTED_SOCKET_BUFFER }
                         try {
                             stage = "RECEIVER-TLS"
                             update(latest + mapOf("connectionStage" to stage,"message" to "Authenticating incoming phone…"))
@@ -219,6 +223,8 @@ class TransferRuntime private constructor(private val context: Context) {
                 } else {
                     val raw = Socket(); rawConnecting = raw
                     raw.tcpNoDelay = true; raw.keepAlive = true
+                    runCatching { raw.sendBufferSize = Protocol.REQUESTED_SOCKET_BUFFER }
+                    runCatching { raw.receiveBufferSize = Protocol.REQUESTED_SOCKET_BUFFER }
                     if(token != generation) { raw.close(); return }
                     route?.let { local ->
                         if(local.network != null) local.network.bindSocket(raw)
@@ -301,7 +307,7 @@ class TransferRuntime private constructor(private val context: Context) {
                 },{ manifest,file,offset ->
                     // Sender confirmation is informational. Receiver's validated ledger remains authoritative on resume.
                     ledger.writableDatabase.execSQL("INSERT OR REPLACE INTO resume_files(job,id,offset,verified) VALUES(?,?,?,0)",arrayOf<Any?>(manifest.id,file.id,offset))
-                })
+                }, fastCheckpoints = true)
                 startSession(token,created); return
             } catch(e: Exception) {
                 last = e

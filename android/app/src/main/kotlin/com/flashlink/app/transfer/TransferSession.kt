@@ -40,6 +40,7 @@ class TransferSession(
     private val resumeStore: (Manifest) -> ReceiveStore? = { null },
     private val senderCheckpoint: (Manifest, FileMeta, Long) -> Unit = { _, _, _ -> },
     private val stallTimeoutSeconds: Long = 35,
+    private val fastCheckpoints: Boolean = false,
 ) : Closeable {
     private val wire = Wire(socket.getInputStream(), socket.getOutputStream(), bufferSize)
     private val socketSendBuffer = runCatching { socket.sendBufferSize }.getOrNull()
@@ -63,6 +64,7 @@ class TransferSession(
     @Volatile private var peer = "Android device"
     @Volatile private var lastIo = System.nanoTime()
     private var lastActivityHeartbeat = 0L
+    @Volatile private var checkpointInterval = Protocol.CHECKPOINT_BYTES
     private class Job(val manifest: Manifest, val outgoing: Boolean, val peer: String, val resuming: Boolean = false) {
         val started = System.currentTimeMillis()
         val metrics = TransferMetrics()
@@ -75,6 +77,7 @@ class TransferSession(
         var chunk = MessageDigest.getInstance("SHA-256")
         var checkpointOffset = 0L
         var checkpointObserved = false
+        var checkpointCount = 0L
         @Volatile var awaitingCompletion = false
         val acknowledgements = ArrayBlockingQueue<Pair<Int, String>>(4)
         @Volatile var phase = "waitingForApproval"
@@ -97,13 +100,15 @@ class TransferSession(
                 socket.soTimeout = 15000; socket.tcpNoDelay = true; socket.keepAlive = true
                 wire.write(Protocol.HELLO, Protocol.payload {
                     writeInt(0x464c4e4b); writeInt(Protocol.VERSION); text(Protocol.id(),64)
-                    text(displayName.take(32)); text("sha256,sequential,approval,resume-v2",128); writeBoolean(true)
+                    text(displayName.take(32)); text("sha256,sequential,approval,resume-v2" +
+                        if(fastCheckpoints) ",${Protocol.FAST_CHECKPOINT_CAPABILITY}" else "",128); writeBoolean(true)
                 })
                 val header = wire.header(); require(header.kind == Protocol.HELLO)
                 peer = Protocol.decode(wire.control(header)) {
                     require(readInt() == 0x464c4e4b && readInt() == Protocol.VERSION) { "Incompatible FlashLink protocol" }
                     Protocol.validId(text(64)); val name = text(); require(name.isNotBlank())
                     val capabilities = text(128).split(','); require(capabilities.containsAll(listOf("sha256","sequential","approval","resume-v2")))
+                    checkpointInterval = Protocol.checkpointInterval(fastCheckpoints,capabilities)
                     require(readBoolean()) { "Peer is not ready" }; name
                 }
                 socket.soTimeout = 120000; ready = true; readyChanged(true, peer)
@@ -168,7 +173,7 @@ class TransferSession(
                         if(index < point.completed) continue
                         val offset = if(index == point.completed) point.offset else 0L
                         ensureActive(job); job.current = source.meta; job.fileBytes = offset
-                        job.checkpointOffset = offset; job.chunk = MessageDigest.getInstance("SHA-256")
+                        job.checkpointOffset = offset; job.checkpointObserved = false; job.chunk = MessageDigest.getInstance("SHA-256")
                         wire.write(Protocol.FILE, Protocol.token(source.meta.id))
                         val digest = MessageDigest.getInstance("SHA-256")
                         openInput(job,source).use { input ->
@@ -190,7 +195,7 @@ class TransferSession(
                                 job.metrics.measure(TransferMetrics.Stage.HASH) { digest.update(buffer,5,count); job.chunk.update(buffer,5,count) }
                                 remaining -= count; job.bytes += count; job.fileBytes += count
                                 lastIo = System.nanoTime(); emit(job)
-                                if(job.fileBytes - job.checkpointOffset >= Protocol.CHECKPOINT_BYTES) checkpoint(job)
+                                if(job.fileBytes - job.checkpointOffset >= checkpointInterval) checkpoint(job)
                             }
                             require(input.read() == -1) { "Selected file changed size" }
                         }
@@ -295,7 +300,7 @@ class TransferSession(
                         require(text(64) == file.id); val offset = readLong(); val expected = ByteArray(32).also { readFully(it) }
                         require(offset == job.fileBytes && offset >= job.checkpointOffset && offset <= file.size)
                         require(MessageDigest.isEqual(job.chunk.digest(),expected)) { "Checkpoint chunk mismatch" }
-                        job.metrics.measure(TransferMetrics.Stage.CHECKPOINT) { job.store!!.checkpoint(file,offset,expected) }; job.checkpointOffset = offset; job.checkpointObserved = true
+                        job.metrics.measure(TransferMetrics.Stage.CHECKPOINT) { job.store!!.checkpoint(file,offset,expected) }; job.checkpointOffset = offset; job.checkpointObserved = true; job.checkpointCount++
                     } }
                     wire.write(Protocol.CHECKPOINT_OK,body)
                 }
@@ -381,13 +386,17 @@ class TransferSession(
     fun interrupt(message: String) { abort(message,false,"interrupted") }
     private fun checkpoint(job: Job) {
         val file = job.current ?: return
+        // EOF on an already durable checkpoint needs no second empty round trip.
+        // Empty files still checkpoint once.
+        if(job.checkpointObserved && job.fileBytes == job.checkpointOffset) return
         job.metrics.measure(TransferMetrics.Stage.CHECKPOINT) {
             val hash = job.chunk.digest()
             val body = Protocol.payload { with(Protocol) { text(file.id,64); writeLong(job.fileBytes); write(hash) } }
             wire.write(Protocol.CHECKPOINT,body)
             val ack = job.checkpointAcks.poll(stallTimeoutSeconds,TimeUnit.SECONDS) ?: error("Checkpoint acknowledgement timed out")
             ensureActive(job); require(MessageDigest.isEqual(body,ack)) { "Invalid checkpoint acknowledgement" }
-            job.checkpointOffset = job.fileBytes; senderCheckpoint(job.manifest,file,job.fileBytes)
+            job.checkpointOffset = job.fileBytes; job.checkpointObserved = true; job.checkpointCount++
+            senderCheckpoint(job.manifest,file,job.fileBytes)
         }
     }
     @Synchronized private fun touchActivity() {
@@ -441,7 +450,7 @@ class TransferSession(
                 "ended" to if(job.phase in listOf("completed","cancelled","failed","paused","interrupted")) System.currentTimeMillis() else null,
                 "verified" to (job.phase == "completed"),"message" to message,
                 "diagnosticId" to job.diagnosticId,"metrics" to job.metrics.sample(job.bytes,job.phase in listOf("completed","failed","cancelled","paused","interrupted")),
-                "bufferSize" to bufferSize,"socketSendBuffer" to socketSendBuffer,
+                "bufferSize" to bufferSize,"checkpointIntervalBytes" to checkpointInterval,"checkpointCount" to job.checkpointCount,"socketSendBuffer" to socketSendBuffer,
                 "socketReceiveBuffer" to socketReceiveBuffer) + job.meter.sample(job.bytes,job.manifest.total))
         }
     }

@@ -17,6 +17,12 @@ object Protocol {
     const val RESUME_REQUEST = 17; const val RESUME_ACCEPT = 18; const val RESUME_REJECT = 19
     const val KEEPALIVE = 20
     const val CHECKPOINT_BYTES = 4L * 1024 * 1024
+    const val FAST_CHECKPOINT_BYTES = 16L * 1024 * 1024
+    const val FAST_CHECKPOINT_CAPABILITY = "checkpoint-16m-v1"
+    const val REQUESTED_SOCKET_BUFFER = 1024 * 1024
+    /** Larger durable intervals only when both authenticated peers opt in. */
+    fun checkpointInterval(localFast: Boolean, peerCapabilities: Collection<String>): Long =
+        if(localFast && FAST_CHECKPOINT_CAPABILITY in peerCapabilities) FAST_CHECKPOINT_BYTES else CHECKPOINT_BYTES
     val buffers = setOf(65536, 262144, 1048576)
     fun id() = UUID.randomUUID().toString()
     fun validId(value: String) { require(UUID.fromString(value).toString() == value) { "Invalid identifier" } }
